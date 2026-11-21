@@ -53,3 +53,7 @@ cw-test = []
 # The ground role for the mesh (ground.rs): mesh slots back to back, what
 # arrives printed on DBG_TX, an uplink mailbox written over SWD.
 ground = []
+# Phase 1's exit test (mise run fault-test): a minute after each boot the
+# board stops on purpose - a task that stops beating, one that spins and
+# holds the executor, a panic - in turn by boot count.
+fault-test = []

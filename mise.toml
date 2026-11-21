@@ -75,6 +75,29 @@ cargo run -q -p boyant-tools -- key-image "${usage_keyfile}" dumps/key-pages.txt
 probe-rs download --chip "$CHIP" --binary-format bin --base-address "$(cat dumps/key-page.addr)" --verify dumps/key-page.bin
 """
 
+[tasks.unlock]
+description = "Lift read protection from level 1 to 0 over a CMSIS-DAP probe (the Picoprobe): this MASS-ERASES the flash, and a factory Wio-E5 loses Seeed's AT firmware and its LoRaWAN keys for good"
+run = '''
+set -e
+openocd -f interface/cmsis-dap.cfg -f target/stm32wlx.cfg -c "init; reset halt; stm32l4x unlock 0; stm32l4x option_load 0; shutdown" || true
+sleep 1
+probe-rs read --chip "$CHIP" b32 0x58004020 1
+'''
+
+[tasks.optbytes-write]
+description = "Write the expected option bytes over a CMSIS-DAP probe with OpenOCD (BOR level 1, boot from flash always); needs read protection already at level 0"
+run = '''
+set -e
+cmd=$(cargo run -q -p boyant-tools -- optbytes | sed -n 's/^CMSIS-DAP: //p')
+eval "$cmd" || true
+sleep 1
+probe-rs read --chip "$CHIP" b32 0x58004020 1
+'''
+
+[tasks.fault-test]
+description = "Flash a build that stops on purpose a minute after each boot - a stalled task, a spinning task, a panic, in turn - for phase 1's exit test; mise run log names each"
+run = "cargo run -q -p boyant-firmware --target thumbv7em-none-eabi --release --features fault-test"
+
 [tasks.optbytes]
 description = "Print the STM32CubeProgrammer command that sets the option bytes the firmware expects"
 run = "cargo run -q -p boyant-tools -- optbytes"

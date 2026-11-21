@@ -18,6 +18,8 @@ mod board;
 mod crumb;
 mod cutdown;
 mod downlink;
+#[cfg(feature = "fault-test")]
+mod fault_test;
 mod flash;
 mod gnss;
 #[cfg(feature = "ground")]
@@ -237,6 +239,8 @@ async fn main(spawner: Spawner) {
     spawner.spawn(mesh::mesh_task(subghz, iv).unwrap());
     spawner.spawn(gnss::gnss_task(gnss_pins).unwrap());
     spawner.spawn(downlink::downlink_task(cc1200_spi, radio_rst, gpio2).unwrap());
+    #[cfg(feature = "fault-test")]
+    spawner.spawn(fault_test::fault_test(boots).unwrap());
     #[cfg(not(feature = "ground"))]
     spawner.spawn(scheduler::scheduler(mode, burn_attempts, fence_seen).unwrap());
     #[cfg(feature = "ground")]
