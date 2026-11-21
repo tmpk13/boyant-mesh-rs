@@ -172,8 +172,9 @@ pub async fn scheduler(start_mode: Mode, burn_attempts: u8) {
             crate::log::post(Event::new(LogKind::Cutdown, e as u16, [0; 4]));
         }
 
-        // 4. The supply.
-        beat(Task::Sensors, Phase::Battery);
+        // 4. The supply. The scheduler reads it itself, under its own
+        // heartbeat: beating another task's would hide that task's stall.
+        beat(Task::Scheduler, Phase::Battery);
         if let Some(mv) = crate::battery::read_mv().await {
             let th = ShedThresholds {
                 bmv080_mv: cfg.shed_bmv080_mv,
@@ -189,7 +190,6 @@ pub async fn scheduler(start_mode: Mode, burn_attempts: u8) {
                 crate::log::post(Event::new(LogKind::Power, next as u16, [u32::from(mv), 0, 0, 0]));
             }
         }
-        beat_wait(Task::Sensors, Phase::Wait, 24 * 3_600_000);
 
         // 5. The downlink and its command window; the RDF tone.
         if plan.downlink != schedule::Downlink::None || plan.listen_ms != 0 || plan.rdf {
