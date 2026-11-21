@@ -80,6 +80,13 @@ pub struct Plan {
     pub next_wake_s: u32,
 }
 
+/// How long to sleep after a wake. Asked at the end of the wake, with the
+/// mode and its pending state as the wake's samples left them: a burst
+/// seen on this wake must shorten this very sleep, not the one after it.
+pub fn next_wake_s(cfg: &Config, cx: &Context) -> u32 {
+    plan(cfg, cx).next_wake_s
+}
+
 /// The plan for a wake.
 pub fn plan(cfg: &Config, cx: &Context) -> Plan {
     let calls_set = !cfg.callsign.is_empty();

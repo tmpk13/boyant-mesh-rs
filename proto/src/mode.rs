@@ -159,18 +159,39 @@ enum Trend {
     Other,
 }
 
-/// The mode machine.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Machine {
-    mode: Mode,
+/// What one altitude source has shown so far.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+struct Track {
     last: Option<Sample>,
     /// The trend being confirmed and how many samples agreed so far.
     streak: Option<(Trend, u8)>,
-    /// When the board was first seen still in this streak.
+    /// When this source first saw the board still in this streak.
     still_since_s: Option<u32>,
-    /// The lowest altitude seen in ground mode, per source: the launch
-    /// reference.
-    ground_low_cm: Option<(Source, i32)>,
+    /// Still and low: a landing being timed. Still at float altitude is
+    /// not one, and must not speed up the schedule for days.
+    landing: bool,
+    /// The lowest altitude seen in ground mode: the launch reference.
+    ground_low_cm: Option<i32>,
+}
+
+/// The mode machine.
+///
+/// Each source keeps its own track: a vertical speed is taken only between
+/// two samples of one source, and a transition needs one source's run of
+/// agreeing samples. The GNSS dropping out above 18 km, or coming back on
+/// the way down, does not reset the pressure's run, and the other way
+/// round.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Machine {
+    mode: Mode,
+    tracks: [Track; 2],
+}
+
+const fn track_index(source: Source) -> usize {
+    match source {
+        Source::Gnss => 0,
+        Source::Pressure => 1,
+    }
 }
 
 impl Machine {
@@ -178,10 +199,13 @@ impl Machine {
     pub const fn new(mode: Mode) -> Self {
         Self {
             mode,
-            last: None,
-            streak: None,
-            still_since_s: None,
-            ground_low_cm: None,
+            tracks: [Track {
+                last: None,
+                streak: None,
+                still_since_s: None,
+                landing: false,
+                ground_low_cm: None,
+            }; 2],
         }
     }
 
@@ -189,15 +213,15 @@ impl Machine {
         self.mode
     }
 
-    /// Whether a transition is being confirmed: the schedule wakes at the
-    /// descent cadence until it is settled.
+    /// Whether a transition is being confirmed by either source: the
+    /// schedule wakes at the descent cadence until it is settled.
     pub fn pending(&self) -> bool {
-        match self.streak {
+        self.tracks.iter().any(|t| match t.streak {
             Some((Trend::Climbing, _)) => matches!(self.mode, Mode::Ground | Mode::Descent),
             Some((Trend::Falling, _)) => self.mode == Mode::Flight,
-            Some((Trend::Still, _)) => self.mode.airborne() && self.still_since_s.is_some(),
+            Some((Trend::Still, _)) => self.mode.airborne() && t.landing,
             _ => false,
-        }
+        })
     }
 
     /// A commanded mode. Only the transitions the mode diagram allows:
@@ -221,36 +245,36 @@ impl Machine {
             why,
         };
         self.mode = to;
-        self.streak = None;
-        self.still_since_s = None;
-        self.ground_low_cm = None;
+        for t in self.tracks.iter_mut() {
+            // The last samples stay: the next one still gives a speed.
+            t.streak = None;
+            t.still_since_s = None;
+            t.landing = false;
+            t.ground_low_cm = None;
+        }
         change
     }
 
     /// Feed one sample. Returns the change it caused, if any.
     pub fn sample(&mut self, s: Sample, th: &Thresholds) -> Option<Change> {
-        if self.mode == Mode::Stored {
-            self.last = Some(s);
+        let mode = self.mode;
+        let t = &mut self.tracks[track_index(s.source)];
+        if mode == Mode::Stored {
+            t.last = Some(s);
             return None;
         }
-        if self.mode == Mode::Ground {
-            self.ground_low_cm = match self.ground_low_cm {
-                Some((src, low)) if src == s.source => Some((src, low.min(s.alt_cm))),
-                _ => Some((s.source, s.alt_cm)),
-            };
+        if mode == Mode::Ground {
+            t.ground_low_cm = Some(t.ground_low_cm.map_or(s.alt_cm, |low| low.min(s.alt_cm)));
         }
-        let prev = self.last.replace(s);
-        let Some(prev) = prev else {
-            return None;
-        };
-        if prev.source != s.source || s.t_s <= prev.t_s {
-            // No speed across sources or out of order; start over.
-            self.streak = None;
-            self.still_since_s = None;
+        let prev = t.last.replace(s)?;
+        if s.t_s <= prev.t_s {
+            // Out of order: start this source over.
+            t.streak = None;
+            t.still_since_s = None;
             return None;
         }
         let dt = i64::from(s.t_s - prev.t_s);
-        let vz_cms = (i64::from(s.alt_cm) - i64::from(prev.alt_cm)) * 100 / dt;
+        let vz_cms = (i64::from(s.alt_cm) - i64::from(prev.alt_cm)) / dt;
         let moving_sideways = s.ground_speed_cms.is_some_and(|v| v > th.still_cms);
         let trend = if vz_cms >= i64::from(th.climb_cms) {
             Trend::Climbing
@@ -261,39 +285,35 @@ impl Machine {
         } else {
             Trend::Other
         };
-        let count = match self.streak {
-            Some((t, n)) if t == trend => n.saturating_add(1),
+        let count = match t.streak {
+            Some((tr, n)) if tr == trend => n.saturating_add(1),
             _ => 1,
         };
-        self.streak = Some((trend, count));
+        t.streak = Some((trend, count));
         if trend == Trend::Still {
-            if self.still_since_s.is_none() {
-                self.still_since_s = Some(prev.t_s);
+            if t.still_since_s.is_none() {
+                t.still_since_s = Some(prev.t_s);
             }
         } else {
-            self.still_since_s = None;
+            t.still_since_s = None;
         }
+        t.landing = trend == Trend::Still && s.alt_cm < th.landed_below_cm;
         let confirmed = count >= th.confirm.max(1);
-        match (self.mode, trend) {
+        let to = match (mode, trend) {
             (Mode::Ground, Trend::Climbing) if confirmed => {
-                let rise = match self.ground_low_cm {
-                    Some((src, low)) if src == s.source => i64::from(s.alt_cm) - i64::from(low),
-                    _ => 0,
-                };
-                (rise >= i64::from(th.launch_rise_cm)).then(|| self.enter(Mode::Flight, Why::Climbing))
+                let rise = t.ground_low_cm.map_or(0, |low| i64::from(s.alt_cm) - i64::from(low));
+                (rise >= i64::from(th.launch_rise_cm)).then_some((Mode::Flight, Why::Climbing))
             }
-            (Mode::Flight, Trend::Falling) if confirmed => Some(self.enter(Mode::Descent, Why::Falling)),
-            (Mode::Descent, Trend::Climbing) if confirmed => {
-                Some(self.enter(Mode::Flight, Why::Climbing))
-            }
+            (Mode::Flight, Trend::Falling) if confirmed => Some((Mode::Descent, Why::Falling)),
+            (Mode::Descent, Trend::Climbing) if confirmed => Some((Mode::Flight, Why::Climbing)),
             (Mode::Flight | Mode::Descent, Trend::Still) => {
-                let since = self.still_since_s.unwrap_or(s.t_s);
+                let since = t.still_since_s.unwrap_or(s.t_s);
                 let long_enough = s.t_s.saturating_sub(since) >= th.landed_after_s;
-                (long_enough && s.alt_cm < th.landed_below_cm)
-                    .then(|| self.enter(Mode::Landed, Why::Still))
+                (long_enough && s.alt_cm < th.landed_below_cm).then_some((Mode::Landed, Why::Still))
             }
             _ => None,
-        }
+        };
+        to.map(|(to, why)| self.enter(to, why))
     }
 }
 
@@ -367,10 +387,12 @@ mod tests {
         }
         let changes = feed(&mut m, samples);
         assert_eq!(changes.last().map(|c| c.to), Some(Mode::Landed));
-        // Still at float altitude is not landed.
+        // Still at float altitude is not landed, and not a landing pending
+        // either: the schedule keeps its flight cadence.
         let mut m = Machine::new(Mode::Flight);
         let float = (0..40).map(|i| g(600 * i, 32_000));
         assert!(feed(&mut m, float).is_empty());
+        assert!(!m.pending());
     }
 
     #[test]
@@ -395,8 +417,9 @@ mod tests {
         // GNSS says 30 km, pressure says 29.6 km: not a 400 m fall.
         let mixed = [g(0, 30_000), p(30, 29_600), g(60, 30_000), p(90, 29_600)];
         assert!(feed(&mut m, mixed).is_empty());
-        // Pressure alone falling is a descent.
-        let falling = [p(120, 29_000), p(150, 28_000), p(180, 27_000), p(210, 26_000)];
+        // Pressure falling while the GNSS comes and goes: the pressure's run
+        // is not broken by the GNSS samples between its own.
+        let falling = [p(120, 29_000), g(130, 28_900), p(150, 28_000), p(180, 27_000)];
         let changes = feed(&mut m, falling);
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0].to, Mode::Descent);
