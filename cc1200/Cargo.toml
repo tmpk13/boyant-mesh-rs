@@ -7,12 +7,17 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-defmt = ["dep:defmt"]
+defmt = ["dep:defmt", "boyant-proto/defmt"]
 
 [dependencies]
+# The frequency word (AltOS's ao_freq.c) lives in boyant-proto, so the
+# firmware's config code and the driver compute it the same way.
+boyant-proto.workspace = true
 defmt = { workspace = true, optional = true }
 embedded-hal.workspace = true
 embedded-hal-async.workspace = true
 
 [dev-dependencies]
+# block_on for the host tests against the fake chip.
+embassy-futures = "0.1.2"
 midair-explore.workspace = true
