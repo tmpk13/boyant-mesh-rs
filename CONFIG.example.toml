@@ -1,0 +1,202 @@
+# Generated from boyant_proto::config by `mise run config-example`.
+# Copy it to config.toml, edit the copy, and write it to a board with
+# `mise run config-write`. A key left out keeps its default.
+
+# The licensed operator's callsign. 434 MHz is the amateur 70 cm band: the
+# CC1200 stays silent while this is empty.
+callsign = ""
+
+# AltOS serial number: how AltosUI tells this board from others.
+# Range 0 to 65535.
+serial = 1
+
+# AltOS flight number, shown in AltosUI.
+# Range 0 to 65535.
+flight = 1
+
+# Downlink frequency, kHz.
+# Range 410000 to 480000.
+cc1200_freq_khz = 434550
+
+# The CC1200 frequency calibration: the frequency word at 434.550 MHz,
+# measured per board from a CW carrier (mise run cw).
+# Range 1 to 4294967295.
+cc1200_cal = 5695717
+
+# PA_CFG1 power ramp: 0x3f is full power (about +14 dBm), 0x32 about 10 mW.
+# Range 3 to 63.
+cc1200_power = 63
+
+# Downlink rate: 0 is 38400 baud, 1 is 9600, 2 is 2400 (each with FEC). The
+# ground station must match.
+# Range 0 to 2.
+cc1200_rate = 0
+
+# Receive window for commands after each downlink, ms. 0 disables commands
+# over the CC1200.
+# Range 0 to 5000.
+listen_ms = 400
+
+# Ground mode: seconds between downlinks. The GNSS stays on.
+# Range 1 to 3600.
+wake_ground_s = 5
+
+# Flight mode: seconds between wakes.
+# Range 10 to 21600.
+wake_flight_s = 600
+
+# Descent mode, and any wake while a mode change is being confirmed: seconds
+# between wakes.
+# Range 5 to 3600.
+wake_descent_s = 30
+
+# Landed mode: seconds between beacons.
+# Range 10 to 21600.
+wake_landed_s = 300
+
+# Longest a wake waits for a GNSS fix before it goes on without one.
+# Range 5 to 600.
+fix_timeout_s = 60
+
+# Read the SCD40 every n-th wake in flight; 0 never.
+# Range 0 to 255.
+scd40_every = 1
+
+# Seconds between BMV080 readings; 0 never. Each costs about 760 mC.
+# Range 0 to 86400.
+bmv080_period_s = 3600
+
+# Keep the AS3935 listening for lightning between wakes (about 60 uA).
+as3935_listen = false
+
+# Send AltOS's direction-finding tone after each landed beacon.
+rdf_landed = true
+
+# Climb rate that counts as climbing, cm/s.
+# Range 10 to 2000.
+climb_cms = 150
+
+# Rise above the pad before a climb counts as a launch, m.
+# Range 5 to 2000.
+launch_rise_m = 50
+
+# Sink rate that counts as falling, cm/s.
+# Range 10 to 5000.
+sink_cms = 300
+
+# Speed under which the board counts as still, cm/s.
+# Range 5 to 500.
+still_cms = 50
+
+# Still this long, below landed_below_m, means landed.
+# Range 30 to 7200.
+landed_after_s = 600
+
+# Landed only below this altitude, m: a balloon floating at altitude is still
+# too.
+# Range 0 to 60000.
+landed_below_m = 6000
+
+# Samples in a row that must agree before the mode changes.
+# Range 1 to 20.
+confirm = 3
+
+# Below this battery voltage, skip the BMV080, mV.
+# Range 0 to 4000.
+shed_bmv080_mv = 3300
+
+# Below this, skip the SCD40 too, mV.
+# Range 0 to 4000.
+shed_scd40_mv = 3100
+
+# Below this, double every wake period, mV.
+# Range 0 to 4000.
+shed_slow_mv = 2900
+
+# Join the embedded-nano-mesh network on the LoRa radio.
+mesh_enabled = true
+
+# This node's mesh address. 0 leaves the mesh off until one is set: two nodes
+# sharing an address drop each other's frames.
+# Range 0 to 255.
+mesh_address = 0
+
+# LoRa frequency, kHz (US 915 MHz band, FCC Part 15).
+# Range 902000 to 928000.
+lora_freq_khz = 915000
+
+# LoRa spreading factor.
+# Range 5 to 12.
+lora_sf = 9
+
+# LoRa bandwidth, kHz: 125, 250 or 500. Part 15 digital modulation needs 500.
+# Range 125 to 500.
+lora_bw_khz = 500
+
+# LoRa coding rate denominator: 5 is 4/5, 8 is 4/8.
+# Range 5 to 8.
+lora_cr = 5
+
+# LoRa transmit power, dBm.
+# Range 0 to 22.
+lora_power_dbm = 20
+
+# Open the mesh slot every n-th wake.
+# Range 1 to 255.
+mesh_every = 1
+
+# How long the mesh slot listens for frames to repeat and commands, ms.
+# Range 0 to 30000.
+mesh_listen_ms = 3000
+
+# Hops a frame this board originates may take.
+# Range 1 to 16.
+mesh_lifetime = 3
+
+# Repeat other nodes' frames that still have hops left.
+mesh_repeat = true
+
+# Fire the cutdown above this GNSS altitude, m. 0 is off.
+# Range 0 to 60000.
+ceiling_m = 0
+
+# Fire the cutdown when the balloon leaves the latitude/longitude box below.
+fence_enabled = false
+
+# Geofence south edge, degrees x 1e7.
+# Range -900000000 to 900000000.
+fence_lat_min_e7 = -900000000
+
+# Geofence north edge, degrees x 1e7.
+# Range -900000000 to 900000000.
+fence_lat_max_e7 = 900000000
+
+# Geofence west edge, degrees x 1e7.
+# Range -1800000000 to 1800000000.
+fence_lon_min_e7 = -1800000000
+
+# Geofence east edge, degrees x 1e7.
+# Range -1800000000 to 1800000000.
+fence_lon_max_e7 = 1800000000
+
+# Consecutive valid fixes past the ceiling or outside the fence before a rule
+# fires.
+# Range 1 to 20.
+rule_fixes = 3
+
+# How long the burn gate stays on, ms.
+# Range 500 to 15000.
+burn_ms = 4000
+
+# Burns allowed per flight, counting every attempt.
+# Range 1 to 10.
+burn_attempts_max = 3
+
+# After an arm command, how long a fire command is accepted, s.
+# Range 10 to 3600.
+arm_window_s = 120
+
+# After a burn, how long before a rule may fire again if the flight goes on,
+# s.
+# Range 30 to 7200.
+burn_retry_s = 300

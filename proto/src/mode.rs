@@ -1,0 +1,428 @@
+//! The flight mode: what the board is doing, decided from altitude samples
+//! and commands.
+//!
+//! | Mode | Entered when |
+//! |-|-|
+//! | stored | commanded from ground: radios silent, GNSS off |
+//! | ground | cold boot, or commanded from stored or landed |
+//! | flight | climbing |
+//! | descent | falling |
+//! | landed | still and low for a set time |
+//!
+//! Altitude comes from GNSS when there is a fix and from pressure when
+//! there is not ([`Source`]); a vertical speed is only taken between two
+//! samples of the same source, since GNSS altitude (above mean sea level)
+//! and pressure altitude (a standard atmosphere) differ by tens to hundreds
+//! of meters. Every transition needs [`Thresholds::confirm`] samples in a
+//! row agreeing, so one bad fix does not end a flight phase; while one is
+//! pending the schedule wakes faster ([`Machine::pending`]) so a
+//! ten-minute flight cadence does not take half an hour to notice a burst.
+//!
+//! A reset never demotes the mode: the crumb carries it, and only a cold
+//! boot starts in ground.
+
+/// The flight mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[repr(u8)]
+pub enum Mode {
+    Stored = 1,
+    #[default]
+    Ground = 2,
+    Flight = 3,
+    Descent = 4,
+    Landed = 5,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 5] = [
+        Mode::Stored,
+        Mode::Ground,
+        Mode::Flight,
+        Mode::Descent,
+        Mode::Landed,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Mode::Stored => "stored",
+            Mode::Ground => "ground",
+            Mode::Flight => "flight",
+            Mode::Descent => "descent",
+            Mode::Landed => "landed",
+        }
+    }
+
+    pub const fn as_wire(self) -> u8 {
+        self as u8
+    }
+
+    pub const fn from_wire(v: u8) -> Option<Self> {
+        Some(match v {
+            1 => Mode::Stored,
+            2 => Mode::Ground,
+            3 => Mode::Flight,
+            4 => Mode::Descent,
+            5 => Mode::Landed,
+            _ => return None,
+        })
+    }
+
+    /// Whether the board is airborne as far as the mode knows.
+    pub const fn airborne(self) -> bool {
+        matches!(self, Mode::Flight | Mode::Descent)
+    }
+}
+
+/// Where an altitude came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum Source {
+    Gnss,
+    Pressure,
+}
+
+/// One altitude sample.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct Sample {
+    /// Seconds on a monotonic clock (uptime).
+    pub t_s: u32,
+    pub alt_cm: i32,
+    pub source: Source,
+    /// Horizontal speed, when the source knows it (GNSS); `None` from
+    /// pressure. A board blowing along the ground at 0 m/s vertical is not
+    /// still.
+    pub ground_speed_cms: Option<u32>,
+}
+
+/// The thresholds the transitions use; each is a config key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct Thresholds {
+    /// Climb rate that counts as climbing, cm/s.
+    pub climb_cms: u32,
+    /// Rise above the lowest ground altitude seen before a launch counts.
+    pub launch_rise_cm: u32,
+    /// Sink rate that counts as falling, cm/s.
+    pub sink_cms: u32,
+    /// Vertical speed under which the board is still, cm/s; also the
+    /// horizontal speed under which it is not moving, when GNSS says.
+    pub still_cms: u32,
+    /// How long still before landed.
+    pub landed_after_s: u32,
+    /// Landed only below this altitude: a balloon floating at altitude is
+    /// still too.
+    pub landed_below_cm: i32,
+    /// Samples in a row that must agree on a transition.
+    pub confirm: u8,
+}
+
+impl Thresholds {
+    pub const DEFAULT: Thresholds = Thresholds {
+        climb_cms: 150,
+        launch_rise_cm: 5_000,
+        sink_cms: 300,
+        still_cms: 50,
+        landed_after_s: 600,
+        landed_below_cm: 600_000,
+        confirm: 3,
+    };
+}
+
+/// Why a mode changed: carried into the log record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[repr(u8)]
+pub enum Why {
+    Command = 1,
+    Climbing = 2,
+    Falling = 3,
+    Still = 4,
+}
+
+/// A change the machine made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct Change {
+    pub from: Mode,
+    pub to: Mode,
+    pub why: Why,
+}
+
+/// What a sample says about the motion, before confirmation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Trend {
+    Climbing,
+    Falling,
+    Still,
+    Other,
+}
+
+/// The mode machine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Machine {
+    mode: Mode,
+    last: Option<Sample>,
+    /// The trend being confirmed and how many samples agreed so far.
+    streak: Option<(Trend, u8)>,
+    /// When the board was first seen still in this streak.
+    still_since_s: Option<u32>,
+    /// The lowest altitude seen in ground mode, per source: the launch
+    /// reference.
+    ground_low_cm: Option<(Source, i32)>,
+}
+
+impl Machine {
+    /// Start in `mode`: ground on a cold boot, the crumb's mode after a reset.
+    pub const fn new(mode: Mode) -> Self {
+        Self {
+            mode,
+            last: None,
+            streak: None,
+            still_since_s: None,
+            ground_low_cm: None,
+        }
+    }
+
+    pub const fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// Whether a transition is being confirmed: the schedule wakes at the
+    /// descent cadence until it is settled.
+    pub fn pending(&self) -> bool {
+        match self.streak {
+            Some((Trend::Climbing, _)) => matches!(self.mode, Mode::Ground | Mode::Descent),
+            Some((Trend::Falling, _)) => self.mode == Mode::Flight,
+            Some((Trend::Still, _)) => self.mode.airborne() && self.still_since_s.is_some(),
+            _ => false,
+        }
+    }
+
+    /// A commanded mode. Only the transitions the mode diagram allows:
+    /// ground and stored both ways, and landed back to ground. A flight
+    /// cannot be commanded into stored, which silences the radios.
+    pub fn command(&mut self, to: Mode) -> Option<Change> {
+        let allowed = matches!(
+            (self.mode, to),
+            (Mode::Ground, Mode::Stored) | (Mode::Stored, Mode::Ground) | (Mode::Landed, Mode::Ground)
+        );
+        if !allowed {
+            return None;
+        }
+        Some(self.enter(to, Why::Command))
+    }
+
+    fn enter(&mut self, to: Mode, why: Why) -> Change {
+        let change = Change {
+            from: self.mode,
+            to,
+            why,
+        };
+        self.mode = to;
+        self.streak = None;
+        self.still_since_s = None;
+        self.ground_low_cm = None;
+        change
+    }
+
+    /// Feed one sample. Returns the change it caused, if any.
+    pub fn sample(&mut self, s: Sample, th: &Thresholds) -> Option<Change> {
+        if self.mode == Mode::Stored {
+            self.last = Some(s);
+            return None;
+        }
+        if self.mode == Mode::Ground {
+            self.ground_low_cm = match self.ground_low_cm {
+                Some((src, low)) if src == s.source => Some((src, low.min(s.alt_cm))),
+                _ => Some((s.source, s.alt_cm)),
+            };
+        }
+        let prev = self.last.replace(s);
+        let Some(prev) = prev else {
+            return None;
+        };
+        if prev.source != s.source || s.t_s <= prev.t_s {
+            // No speed across sources or out of order; start over.
+            self.streak = None;
+            self.still_since_s = None;
+            return None;
+        }
+        let dt = i64::from(s.t_s - prev.t_s);
+        let vz_cms = (i64::from(s.alt_cm) - i64::from(prev.alt_cm)) * 100 / dt;
+        let moving_sideways = s.ground_speed_cms.is_some_and(|v| v > th.still_cms);
+        let trend = if vz_cms >= i64::from(th.climb_cms) {
+            Trend::Climbing
+        } else if vz_cms <= -i64::from(th.sink_cms) {
+            Trend::Falling
+        } else if vz_cms.unsigned_abs() <= u64::from(th.still_cms) && !moving_sideways {
+            Trend::Still
+        } else {
+            Trend::Other
+        };
+        let count = match self.streak {
+            Some((t, n)) if t == trend => n.saturating_add(1),
+            _ => 1,
+        };
+        self.streak = Some((trend, count));
+        if trend == Trend::Still {
+            if self.still_since_s.is_none() {
+                self.still_since_s = Some(prev.t_s);
+            }
+        } else {
+            self.still_since_s = None;
+        }
+        let confirmed = count >= th.confirm.max(1);
+        match (self.mode, trend) {
+            (Mode::Ground, Trend::Climbing) if confirmed => {
+                let rise = match self.ground_low_cm {
+                    Some((src, low)) if src == s.source => i64::from(s.alt_cm) - i64::from(low),
+                    _ => 0,
+                };
+                (rise >= i64::from(th.launch_rise_cm)).then(|| self.enter(Mode::Flight, Why::Climbing))
+            }
+            (Mode::Flight, Trend::Falling) if confirmed => Some(self.enter(Mode::Descent, Why::Falling)),
+            (Mode::Descent, Trend::Climbing) if confirmed => {
+                Some(self.enter(Mode::Flight, Why::Climbing))
+            }
+            (Mode::Flight | Mode::Descent, Trend::Still) => {
+                let since = self.still_since_s.unwrap_or(s.t_s);
+                let long_enough = s.t_s.saturating_sub(since) >= th.landed_after_s;
+                (long_enough && s.alt_cm < th.landed_below_cm)
+                    .then(|| self.enter(Mode::Landed, Why::Still))
+            }
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TH: Thresholds = Thresholds::DEFAULT;
+
+    fn g(t_s: u32, alt_m: i32) -> Sample {
+        Sample {
+            t_s,
+            alt_cm: alt_m * 100,
+            source: Source::Gnss,
+            ground_speed_cms: Some(0),
+        }
+    }
+
+    fn feed(m: &mut Machine, samples: impl IntoIterator<Item = Sample>) -> std::vec::Vec<Change> {
+        samples.into_iter().filter_map(|s| m.sample(s, &TH)).collect()
+    }
+
+    #[test]
+    fn a_launch_needs_three_climbing_samples_and_a_real_rise() {
+        let mut m = Machine::new(Mode::Ground);
+        // GNSS altitude noise on the pad: no launch.
+        let noise = [g(0, 100), g(5, 112), g(10, 99), g(15, 111), g(20, 100)];
+        assert!(feed(&mut m, noise).is_empty());
+        let climb = (1..=4).map(|i| g(20 + 5 * i, 100 + 25 * i as i32));
+        let changes = feed(&mut m, climb);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0], Change { from: Mode::Ground, to: Mode::Flight, why: Why::Climbing });
+    }
+
+    #[test]
+    fn a_short_hop_is_not_a_launch() {
+        let mut m = Machine::new(Mode::Ground);
+        // Three samples climbing at 2 m/s, but only 30 m above the pad.
+        let hop = [g(0, 100), g(5, 110), g(10, 120), g(15, 130)];
+        assert!(feed(&mut m, hop).is_empty());
+        assert_eq!(m.mode(), Mode::Ground);
+    }
+
+    #[test]
+    fn a_burst_is_a_descent_and_a_pending_one_speeds_the_schedule() {
+        let mut m = Machine::new(Mode::Flight);
+        assert!(feed(&mut m, [g(0, 30_000), g(600, 31_000)]).is_empty());
+        // The burst: one sample falling, pending.
+        assert!(m.sample(g(1_200, 25_000), &TH).is_none());
+        assert!(m.pending());
+        assert!(m.sample(g(1_230, 24_500), &TH).is_none());
+        let c = m.sample(g(1_260, 24_000), &TH).expect("descent");
+        assert_eq!(c.to, Mode::Descent);
+        assert!(!m.pending());
+    }
+
+    #[test]
+    fn one_bad_fix_does_not_end_a_flight() {
+        let mut m = Machine::new(Mode::Flight);
+        let samples = [g(0, 20_000), g(600, 23_000), g(1_200, 18_000), g(1_800, 26_000), g(2_400, 29_000)];
+        assert!(feed(&mut m, samples).is_empty());
+        assert_eq!(m.mode(), Mode::Flight);
+    }
+
+    #[test]
+    fn landed_needs_still_and_low_for_the_set_time() {
+        let mut m = Machine::new(Mode::Descent);
+        let mut samples = std::vec![g(0, 1_000), g(30, 700), g(60, 400)];
+        for i in 0..=20 {
+            samples.push(g(90 + 30 * i, 350));
+        }
+        let changes = feed(&mut m, samples);
+        assert_eq!(changes.last().map(|c| c.to), Some(Mode::Landed));
+        // Still at float altitude is not landed.
+        let mut m = Machine::new(Mode::Flight);
+        let float = (0..40).map(|i| g(600 * i, 32_000));
+        assert!(feed(&mut m, float).is_empty());
+    }
+
+    #[test]
+    fn drifting_along_the_ground_is_not_still() {
+        let mut m = Machine::new(Mode::Descent);
+        let drift = (0..40).map(|i| Sample {
+            ground_speed_cms: Some(500),
+            ..g(30 * i, 300)
+        });
+        assert!(feed(&mut m, drift).is_empty());
+    }
+
+    #[test]
+    fn no_speed_is_taken_across_sources() {
+        let mut m = Machine::new(Mode::Flight);
+        let p = |t_s, alt_m: i32| Sample {
+            t_s,
+            alt_cm: alt_m * 100,
+            source: Source::Pressure,
+            ground_speed_cms: None,
+        };
+        // GNSS says 30 km, pressure says 29.6 km: not a 400 m fall.
+        let mixed = [g(0, 30_000), p(30, 29_600), g(60, 30_000), p(90, 29_600)];
+        assert!(feed(&mut m, mixed).is_empty());
+        // Pressure alone falling is a descent.
+        let falling = [p(120, 29_000), p(150, 28_000), p(180, 27_000), p(210, 26_000)];
+        let changes = feed(&mut m, falling);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].to, Mode::Descent);
+    }
+
+    #[test]
+    fn commands_follow_the_diagram() {
+        let mut m = Machine::new(Mode::Ground);
+        assert!(m.command(Mode::Stored).is_some());
+        assert_eq!(m.mode(), Mode::Stored);
+        // Stored ignores motion.
+        assert!(feed(&mut m, (0..10).map(|i| g(5 * i, 100 + 100 * i as i32))).is_empty());
+        assert!(m.command(Mode::Flight).is_none());
+        assert!(m.command(Mode::Ground).is_some());
+        let mut f = Machine::new(Mode::Flight);
+        assert!(f.command(Mode::Stored).is_none());
+        assert!(f.command(Mode::Ground).is_none());
+        let mut l = Machine::new(Mode::Landed);
+        assert_eq!(l.command(Mode::Ground).map(|c| c.why), Some(Why::Command));
+    }
+
+    #[test]
+    fn modes_round_trip_the_wire() {
+        for m in Mode::ALL {
+            assert_eq!(Mode::from_wire(m.as_wire()), Some(m));
+        }
+        assert_eq!(Mode::from_wire(0), None);
+    }
+}
