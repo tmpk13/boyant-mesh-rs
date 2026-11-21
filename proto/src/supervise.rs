@@ -201,7 +201,8 @@ impl Phase {
             Phase::Receive | Phase::MeshListen => WAIT_SLACK_MS,
             Phase::Rdf => WAIT_SLACK_MS,
             Phase::RadioSleep => 1_000,
-            Phase::MeshInit => 2_000,
+            // The radio's bring-up runs under a 2 s timeout of its own.
+            Phase::MeshInit => 4_000,
             // SF12 at 125 kHz puts a 64-byte frame near 2.5 s on air.
             Phase::MeshSend => 5_000,
             Phase::GnssWake => 3_000,
@@ -209,9 +210,10 @@ impl Phase {
             Phase::GnssFix => WAIT_SLACK_MS,
             Phase::GnssSleep => 2_000,
             Phase::BusRecover => 1_000,
-            // The SCD40's first periodic result comes at 5 s; its stop
-            // takes 0.5 s.
-            Phase::Scd40 => 8_000,
+            // The SCD40's first periodic result comes at 5 s, the driver
+            // polls up to 3 s more, and a stop takes 0.5 s, twice when one
+            // was left over: 9 s at worst.
+            Phase::Scd40 => 12_000,
             // A forced measurement with a 100 ms heater step.
             Phase::Bme688 => 2_000,
             // The RCO calibration and the antenna tuning sweep.

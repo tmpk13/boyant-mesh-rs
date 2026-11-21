@@ -54,6 +54,9 @@ pub enum Reason {
     Warning = 3,
     /// A reset that was asked for: a command, a config applied.
     Commanded = 4,
+    /// A processor fault (HardFault, or an interrupt with no handler):
+    /// `panic_line` holds the faulting PC, `panic_file` names the handler.
+    Fault = 5,
 }
 
 impl Reason {
@@ -64,6 +67,7 @@ impl Reason {
             Reason::Panic => "panic",
             Reason::Warning => "watchdog warning",
             Reason::Commanded => "commanded",
+            Reason::Fault => "fault",
         }
     }
 
@@ -74,6 +78,7 @@ impl Reason {
             2 => Reason::Panic,
             3 => Reason::Warning,
             4 => Reason::Commanded,
+            5 => Reason::Fault,
             _ => return None,
         })
     }
@@ -94,6 +99,9 @@ pub struct TaskSnap {
 pub const FLAG_BURNING: u32 = 1 << 0;
 /// Flag: `utc_s` is set from a GNSS fix.
 pub const FLAG_UTC: u32 = 1 << 1;
+/// Flag: the geofence has held the balloon since it was last set, so a
+/// fix outside it counts toward the rule after a reset too.
+pub const FLAG_FENCE_SEEN: u32 = 1 << 2;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]

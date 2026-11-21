@@ -14,8 +14,8 @@ serial = 1
 # Range 0 to 65535.
 flight = 1
 
-# Downlink frequency, kHz.
-# Range 410000 to 480000.
+# Downlink frequency, kHz: inside the US 70 cm amateur band, 420 to 450 MHz.
+# Range 420000 to 450000.
 cc1200_freq_khz = 434550
 
 # The CC1200 frequency calibration: the frequency word at 434.550 MHz,
@@ -126,8 +126,9 @@ mesh_enabled = true
 # Range 0 to 255.
 mesh_address = 0
 
-# LoRa frequency, kHz (US 915 MHz band, FCC Part 15).
-# Range 902000 to 928000.
+# LoRa center frequency, kHz (US 915 MHz band, FCC Part 15): a 500 kHz
+# channel stays inside 902 to 928 MHz.
+# Range 902250 to 927750.
 lora_freq_khz = 915000
 
 # LoRa spreading factor.
@@ -209,3 +210,8 @@ arm_window_s = 120
 # s.
 # Range 30 to 7200.
 burn_retry_s = 300
+
+# Allow a geofence whose west edge is east of its east edge, a box across the
+# 180 degree meridian. Without it such a box is taken as swapped edges and
+# the fence stays off.
+fence_antimeridian = false

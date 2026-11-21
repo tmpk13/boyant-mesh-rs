@@ -159,8 +159,9 @@ impl Machine for Model {
                 }
             }
             E::GnssStart => {
-                // The scheduler waits for a holder to finish; in the model
-                // the close is simply refused while held.
+                // The scheduler starts the acquisition only once the token
+                // is closed; while a radio holds it, it is closing, and the
+                // holder's release closes it.
                 if n.token.close() {
                     n.acquiring = true;
                 }
@@ -210,7 +211,9 @@ impl Machine for Model {
         }
         for r in [Radio::Cc1200, Radio::Lora] {
             if tx(s, r) == Tx::Sending {
-                if s.token != Token::Held(r) {
+                // A radio that held the token before the GNSS asked may
+                // finish: the token is closing, not closed, until it lets go.
+                if s.token != Token::Held(r) && s.token != Token::Closing(r) {
                     return Err(format!("{r:?} transmits without the token ({:?})", s.token));
                 }
                 if s.acquiring {

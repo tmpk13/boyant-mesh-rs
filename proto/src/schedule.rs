@@ -53,6 +53,10 @@ pub struct Context {
     pub mode: Mode,
     /// A mode change is being confirmed: wake at the descent cadence.
     pub pending: bool,
+    /// The cutdown is armed: wake at the descent cadence until the arm
+    /// window closes, so a fire sent after the arm finds a command window
+    /// inside it (a flight wake is 600 s, the window 120 s).
+    pub armed: bool,
     /// Wakes since the mode was entered, this one included.
     pub wake: u32,
     pub now_s: u32,
@@ -177,6 +181,9 @@ pub fn plan(cfg: &Config, cx: &Context) -> Plan {
             p.gnss = Gnss::Continuous;
         }
     }
+    if cx.armed && cx.mode != Mode::Stored {
+        p.next_wake_s = p.next_wake_s.min(u32::from(cfg.wake_descent_s));
+    }
     p.next_wake_s = slow(p.next_wake_s).max(1);
     p
 }
@@ -198,6 +205,7 @@ mod tests {
         Context {
             mode,
             pending: false,
+            armed: false,
             wake,
             now_s: 10_000,
             last_bmv080_s: Some(9_000),
@@ -250,6 +258,15 @@ mod tests {
         let p = plan(&cfg(), &c);
         assert_eq!(p.next_wake_s, 30);
         assert_eq!(p.gnss, Gnss::Continuous);
+    }
+
+    #[test]
+    fn an_armed_cutdown_wakes_at_the_descent_cadence() {
+        let mut c = cx(Mode::Flight, 3);
+        c.armed = true;
+        let p = plan(&cfg(), &c);
+        assert_eq!(p.next_wake_s, 30);
+        assert!(p.listen_ms > 0 && p.mesh, "both command windows open");
     }
 
     #[test]

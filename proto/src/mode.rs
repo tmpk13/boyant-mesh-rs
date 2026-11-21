@@ -5,8 +5,8 @@
 //! |-|-|
 //! | stored | commanded from ground: radios silent, GNSS off |
 //! | ground | cold boot, or commanded from stored or landed |
-//! | flight | climbing |
-//! | descent | falling |
+//! | flight | climbing; or, from ground, high: a cold boot in the air |
+//! | descent | falling, from flight or from ground |
 //! | landed | still and low for a set time |
 //!
 //! Altitude comes from GNSS when there is a fix and from pressure when
@@ -139,6 +139,8 @@ pub enum Why {
     Climbing = 2,
     Falling = 3,
     Still = 4,
+    /// Above `landed_below_m` in ground mode: a cold boot in the air.
+    High = 5,
 }
 
 /// A change the machine made.
@@ -170,6 +172,8 @@ struct Track {
     /// Still and low: a landing being timed. Still at float altitude is
     /// not one, and must not speed up the schedule for days.
     landing: bool,
+    /// Samples in a row above `landed_below_m` while in ground mode.
+    high: u8,
     /// The lowest altitude seen in ground mode: the launch reference.
     ground_low_cm: Option<i32>,
 }
@@ -204,6 +208,7 @@ impl Machine {
                 streak: None,
                 still_since_s: None,
                 landing: false,
+                high: 0,
                 ground_low_cm: None,
             }; 2],
         }
@@ -216,12 +221,27 @@ impl Machine {
     /// Whether a transition is being confirmed by either source: the
     /// schedule wakes at the descent cadence until it is settled.
     pub fn pending(&self) -> bool {
-        self.tracks.iter().any(|t| match t.streak {
+        self.tracks.iter().any(|t| self.track_pending(t))
+    }
+
+    /// [`pending`](Self::pending), counting only sources heard from in the
+    /// last `max_age_s`: a source that stopped mid-transition (a GNSS that
+    /// lost its fix after one falling sample) must not hold the fast
+    /// schedule forever.
+    pub fn pending_at(&self, now_s: u32, max_age_s: u32) -> bool {
+        self.tracks.iter().any(|t| {
+            t.last.is_some_and(|l| now_s.saturating_sub(l.t_s) <= max_age_s) && self.track_pending(t)
+        })
+    }
+
+    fn track_pending(&self, t: &Track) -> bool {
+        let high = self.mode == Mode::Ground && t.high > 0;
+        high || match t.streak {
             Some((Trend::Climbing, _)) => matches!(self.mode, Mode::Ground | Mode::Descent),
-            Some((Trend::Falling, _)) => self.mode == Mode::Flight,
+            Some((Trend::Falling, _)) => matches!(self.mode, Mode::Flight | Mode::Ground),
             Some((Trend::Still, _)) => self.mode.airborne() && t.landing,
             _ => false,
-        })
+        }
     }
 
     /// A commanded mode. Only the transitions the mode diagram allows:
@@ -250,6 +270,7 @@ impl Machine {
             t.streak = None;
             t.still_since_s = None;
             t.landing = false;
+            t.high = 0;
             t.ground_low_cm = None;
         }
         change
@@ -265,6 +286,13 @@ impl Machine {
         }
         if mode == Mode::Ground {
             t.ground_low_cm = Some(t.ground_low_cm.map_or(s.alt_cm, |low| low.min(s.alt_cm)));
+            // A board in ground mode far above any pad booted cold in the
+            // air (a brownout deep enough to lose the crumb).
+            t.high = if s.alt_cm >= th.landed_below_cm { t.high.saturating_add(1) } else { 0 };
+            if t.high >= th.confirm.max(1) {
+                t.last = Some(s);
+                return Some(self.enter(Mode::Flight, Why::High));
+            }
         }
         let prev = t.last.replace(s)?;
         if s.t_s <= prev.t_s {
@@ -304,7 +332,8 @@ impl Machine {
                 let rise = t.ground_low_cm.map_or(0, |low| i64::from(s.alt_cm) - i64::from(low));
                 (rise >= i64::from(th.launch_rise_cm)).then_some((Mode::Flight, Why::Climbing))
             }
-            (Mode::Flight, Trend::Falling) if confirmed => Some((Mode::Descent, Why::Falling)),
+            // From ground too: a cold boot during the descent.
+            (Mode::Flight | Mode::Ground, Trend::Falling) if confirmed => Some((Mode::Descent, Why::Falling)),
             (Mode::Descent, Trend::Climbing) if confirmed => Some((Mode::Flight, Why::Climbing)),
             (Mode::Flight | Mode::Descent, Trend::Still) => {
                 let since = t.still_since_s.unwrap_or(s.t_s);
@@ -439,6 +468,32 @@ mod tests {
         assert!(f.command(Mode::Ground).is_none());
         let mut l = Machine::new(Mode::Landed);
         assert_eq!(l.command(Mode::Ground).map(|c| c.why), Some(Why::Command));
+    }
+
+    #[test]
+    fn a_cold_boot_in_the_air_leaves_ground() {
+        // High and floating: flight after `confirm` samples.
+        let mut m = Machine::new(Mode::Ground);
+        let changes = feed(&mut m, (0..3).map(|i| g(600 * i, 30_000)));
+        assert_eq!(changes.last().map(|c| (c.to, c.why)), Some((Mode::Flight, Why::High)));
+        // Falling: descent.
+        let mut m = Machine::new(Mode::Ground);
+        let fall = (0..4).map(|i| g(30 * i, 5_000 - 300 * i as i32));
+        let changes = feed(&mut m, fall);
+        assert_eq!(changes.last().map(|c| c.to), Some(Mode::Descent));
+        // A pad at 3 km is not high.
+        let mut m = Machine::new(Mode::Ground);
+        assert!(feed(&mut m, (0..10).map(|i| g(5 * i, 3_000))).is_empty());
+    }
+
+    #[test]
+    fn a_source_that_went_quiet_stops_holding_the_schedule() {
+        let mut m = Machine::new(Mode::Flight);
+        assert!(feed(&mut m, [g(0, 30_000), g(600, 25_000)]).is_empty());
+        assert!(m.pending());
+        assert!(m.pending_at(630, 90));
+        // The GNSS lost its fix after the one falling sample.
+        assert!(!m.pending_at(1_200, 90));
     }
 
     #[test]

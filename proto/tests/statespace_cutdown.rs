@@ -70,8 +70,10 @@ struct S {
     now: u32,
     cut: Cutdown,
     mode: Mode,
-    /// The attempts in the crumb.
+    /// The attempts in the crumb, and whether the fence had held the
+    /// balloon.
     crumb_attempts: u8,
+    crumb_fence_seen: bool,
     /// Why the gate is on, when it is.
     burning: Option<Why>,
 }
@@ -154,9 +156,10 @@ impl Machine for Model {
     fn initial(&self) -> Vec<S> {
         vec![S {
             now: 0,
-            cut: Cutdown::boot(0, 0, &policy()),
+            cut: Cutdown::boot(0, false, 0, &policy()),
             mode: Mode::Ground,
             crumb_attempts: 0,
+            crumb_fence_seen: false,
             burning: None,
         }]
     }
@@ -209,6 +212,8 @@ impl Machine for Model {
             }
             E::Fix(f) => {
                 let d = n.cut.fix(&fix(f), n.mode, n.now, &p);
+                // The scheduler copies the flag into the crumb after a fix.
+                n.crumb_fence_seen = n.cut.fence_seen_inside();
                 apply(&mut n, d, Why::Rule);
             }
             E::Mode(m) => n.mode = m,
@@ -217,7 +222,7 @@ impl Machine for Model {
                 n.burning = None;
             }
             E::Reset => {
-                n.cut = Cutdown::boot(s.crumb_attempts, s.now, &p);
+                n.cut = Cutdown::boot(s.crumb_attempts, s.crumb_fence_seen, s.now, &p);
                 n.burning = None;
             }
         }

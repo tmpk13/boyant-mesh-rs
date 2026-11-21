@@ -82,6 +82,7 @@ fn run(profile: &dyn Fn(u32) -> (i32, bool), start: Mode, end_s: u32) -> Log {
         let cx = Context {
             mode: m.mode(),
             pending: m.pending(),
+            armed: false,
             wake: wake_in_mode,
             now_s: t,
             last_bmv080_s: last_bmv080,

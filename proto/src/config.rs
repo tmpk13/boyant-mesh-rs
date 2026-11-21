@@ -234,8 +234,8 @@ keys! {
     3 flight: u16 = 1, 0, U16MAX,
         "AltOS flight number, shown in AltosUI.";
     // -- the CC1200 downlink
-    10 cc1200_freq_khz: u32 = 434_550, 410_000, 480_000,
-        "Downlink frequency, kHz.";
+    10 cc1200_freq_khz: u32 = 434_550, 420_000, 450_000,
+        "Downlink frequency, kHz: inside the US 70 cm amateur band, 420 to 450 MHz.";
     11 cc1200_cal: u32 = 5_695_717, 1, U32MAX,
         "The CC1200 frequency calibration: the frequency word at 434.550 MHz, measured per board from a CW carrier (mise run cw).";
     12 cc1200_power: u8 = 0x3f, 0x03, 0x3f,
@@ -292,8 +292,8 @@ keys! {
         "Join the embedded-nano-mesh network on the LoRa radio.";
     51 mesh_address: u8 = 0, 0, U8MAX,
         "This node's mesh address. 0 leaves the mesh off until one is set: two nodes sharing an address drop each other's frames.";
-    52 lora_freq_khz: u32 = 915_000, 902_000, 928_000,
-        "LoRa frequency, kHz (US 915 MHz band, FCC Part 15).";
+    52 lora_freq_khz: u32 = 915_000, 902_250, 927_750,
+        "LoRa center frequency, kHz (US 915 MHz band, FCC Part 15): a 500 kHz channel stays inside 902 to 928 MHz.";
     53 lora_sf: u8 = 9, 5, 12,
         "LoRa spreading factor.";
     54 lora_bw_khz: u16 = 500, 125, 500,
@@ -335,6 +335,8 @@ keys! {
         "After an arm command, how long a fire command is accepted, s.";
     80 burn_retry_s: u16 = 300, 30, 7_200,
         "After a burn, how long before a rule may fire again if the flight goes on, s.";
+    81 fence_antimeridian: bool = false, 0, 1,
+        "Allow a geofence whose west edge is east of its east edge, a box across the 180 degree meridian. Without it such a box is taken as swapped edges and the fence stays off.";
 }
 
 /// The payload layout version for `cfgstore`.

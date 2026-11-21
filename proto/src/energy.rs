@@ -127,6 +127,7 @@ pub fn day_uc(cfg: &Config, mode: Mode, phy: &Phy) -> u64 {
         let cx = Context {
             mode,
             pending: false,
+            armed: false,
             wake,
             now_s,
             last_bmv080_s: last_bmv080,

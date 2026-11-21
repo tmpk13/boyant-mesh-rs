@@ -9,7 +9,12 @@
 //! - **A rule the flight's config sets**: an altitude ceiling, a geofence.
 //!   Each is off unless set, applies only in flight mode, and needs
 //!   [`Policy::rule_fixes`] valid fixes in a row past its line, so one bad
-//!   fix cannot end a good flight.
+//!   fix cannot end a good flight. A geofence must also be a real box
+//!   (south below north; west below east unless `fence_antimeridian` says
+//!   it crosses 180 degrees) and must have held the balloon once - a fix
+//!   inside it, on the pad or later - before it can fire: a box with its
+//!   edges swapped, or one being moved an edge at a time, is never armed
+//!   by mistake. Changing any edge disarms it until a fix inside again.
 //!
 //! Every burn counts against [`Policy::attempts_max`], counted before the
 //! gate turns on and kept in the crumb, so a burn that browns the board out
@@ -76,6 +81,42 @@ impl Fence {
     }
 }
 
+/// Why the configured geofence is not used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum FenceProblem {
+    /// The south edge is at or north of the north edge.
+    LatitudeSwapped,
+    /// The west edge is at or east of the east edge, and
+    /// `fence_antimeridian` does not say the box crosses 180 degrees.
+    LongitudeSwapped,
+}
+
+/// The geofence the config describes, or why it is not one.
+pub fn fence_from_config(cfg: &Config) -> Result<Option<Fence>, FenceProblem> {
+    if !cfg.fence_enabled {
+        return Ok(None);
+    }
+    if cfg.fence_lat_min_e7 >= cfg.fence_lat_max_e7 {
+        return Err(FenceProblem::LatitudeSwapped);
+    }
+    if cfg.fence_lon_min_e7 >= cfg.fence_lon_max_e7 && !cfg.fence_antimeridian {
+        return Err(FenceProblem::LongitudeSwapped);
+    }
+    Ok(Some(Fence {
+        lat_min_e7: cfg.fence_lat_min_e7,
+        lat_max_e7: cfg.fence_lat_max_e7,
+        lon_min_e7: cfg.fence_lon_min_e7,
+        lon_max_e7: cfg.fence_lon_max_e7,
+    }))
+}
+
+/// Whether config key `id` is part of the geofence: a change to one
+/// disarms the fence until a fix inside again.
+pub fn is_fence_key(id: u8) -> bool {
+    (71..=75).contains(&id) || id == 81
+}
+
 /// The cutdown's settings, from the config.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Policy {
@@ -98,12 +139,7 @@ impl Policy {
             retry_s: cfg.burn_retry_s,
             rule_fixes: cfg.rule_fixes.max(1),
             ceiling_cm: (cfg.ceiling_m != 0).then(|| (cfg.ceiling_m as i32).saturating_mul(100)),
-            fence: cfg.fence_enabled.then_some(Fence {
-                lat_min_e7: cfg.fence_lat_min_e7,
-                lat_max_e7: cfg.fence_lat_max_e7,
-                lon_min_e7: cfg.fence_lon_min_e7,
-                lon_max_e7: cfg.fence_lon_max_e7,
-            }),
+            fence: fence_from_config(cfg).ok().flatten(),
         }
     }
 }
@@ -137,19 +173,24 @@ pub struct Cutdown {
     burning: bool,
     ceiling_streak: u8,
     fence_streak: u8,
+    /// A valid fix has been inside the geofence since it was last set:
+    /// only then does a fix outside count.
+    fence_seen_inside: bool,
     /// Rules may not fire before this time.
     quiet_until_s: u32,
 }
 
 impl Cutdown {
-    /// The state at boot: `attempts` from the crumb (zero on a cold boot).
-    pub fn boot(attempts: u8, now_s: u32, p: &Policy) -> Self {
+    /// The state at boot: `attempts` and whether the fence had held the
+    /// balloon, from the crumb (zero and false on a cold boot).
+    pub fn boot(attempts: u8, fence_seen_inside: bool, now_s: u32, p: &Policy) -> Self {
         Self {
             armed_until_s: None,
             attempts,
             burning: false,
             ceiling_streak: 0,
             fence_streak: 0,
+            fence_seen_inside,
             quiet_until_s: if attempts > 0 {
                 now_s.saturating_add(u32::from(p.retry_s))
             } else {
@@ -164,6 +205,18 @@ impl Cutdown {
 
     pub const fn burning(&self) -> bool {
         self.burning
+    }
+
+    /// Whether the geofence has held the balloon since it was last set,
+    /// for the crumb.
+    pub const fn fence_seen_inside(&self) -> bool {
+        self.fence_seen_inside
+    }
+
+    /// A geofence edge changed: disarm the fence until a fix inside.
+    pub fn fence_changed(&mut self) {
+        self.fence_seen_inside = false;
+        self.fence_streak = 0;
     }
 
     pub fn armed(&self, now_s: u32) -> bool {
@@ -202,6 +255,10 @@ impl Cutdown {
 
     /// A fix, for the rules.
     pub fn fix(&mut self, fix: &FixIn, mode: Mode, now_s: u32, p: &Policy) -> Decision {
+        // A fix inside the fence arms it, in any mode: on the pad first.
+        if fix.valid && p.fence.is_some_and(|f| f.contains(fix.lat_e7, fix.lon_e7)) {
+            self.fence_seen_inside = true;
+        }
         if mode != Mode::Flight || !fix.valid {
             // An invalid fix neither counts nor breaks a streak: it says
             // nothing about where the balloon is.
@@ -219,7 +276,7 @@ impl Cutdown {
             }
         }
         if let Some(fence) = p.fence {
-            if fence.contains(fix.lat_e7, fix.lon_e7) {
+            if fence.contains(fix.lat_e7, fix.lon_e7) || !self.fence_seen_inside {
                 self.fence_streak = 0;
             } else {
                 self.fence_streak = self.fence_streak.saturating_add(1);
@@ -301,7 +358,7 @@ mod tests {
     #[test]
     fn a_fire_needs_an_open_arm_window() {
         let p = policy();
-        let mut c = Cutdown::boot(0, 0, &p);
+        let mut c = Cutdown::boot(0, false, 0, &p);
         assert_eq!(c.fire(10, &p), Decision::Log(Event::RefusedNotArmed));
         c.arm(10, &p);
         assert_eq!(c.fire(130, &p), Decision::Log(Event::RefusedNotArmed), "the window closed at 130");
@@ -316,7 +373,7 @@ mod tests {
     #[test]
     fn the_ceiling_needs_consecutive_fixes_and_flight_mode() {
         let p = policy();
-        let mut c = Cutdown::boot(0, 0, &p);
+        let mut c = Cutdown::boot(0, false, 0, &p);
         for t in 0..5 {
             assert_eq!(c.fix(&at(31_000), Mode::Ground, t, &p), Decision::Nothing);
         }
@@ -335,11 +392,59 @@ mod tests {
     #[test]
     fn the_fence_fires_outside_the_box() {
         let p = Policy { ceiling_cm: None, ..policy() };
-        let mut c = Cutdown::boot(0, 0, &p);
+        let mut c = Cutdown::boot(0, false, 0, &p);
+        // On the pad, inside: the fence is armed.
+        assert_eq!(c.fix(&at(300), Mode::Ground, 0, &p), Decision::Nothing);
+        assert!(c.fence_seen_inside());
         let out = FixIn { lon_e7: -1_200_000_000, ..at(20_000) };
         assert_eq!(c.fix(&out, Mode::Flight, 1, &p), Decision::Nothing);
         assert_eq!(c.fix(&out, Mode::Flight, 2, &p), Decision::Nothing);
         assert!(matches!(c.fix(&out, Mode::Flight, 3, &p), Decision::Burn { rule: Rule::Geofence, .. }));
+    }
+
+    #[test]
+    fn a_fence_that_never_held_the_balloon_never_fires() {
+        let p = Policy { ceiling_cm: None, ..policy() };
+        let mut c = Cutdown::boot(0, false, 0, &p);
+        let out = FixIn { lon_e7: -1_200_000_000, ..at(20_000) };
+        for t in 0..20 {
+            assert_eq!(c.fix(&out, Mode::Flight, t, &p), Decision::Nothing);
+        }
+    }
+
+    #[test]
+    fn moving_the_fence_disarms_it_until_a_fix_inside() {
+        let p = Policy { ceiling_cm: None, ..policy() };
+        let mut c = Cutdown::boot(0, false, 0, &p);
+        c.fix(&at(300), Mode::Ground, 0, &p);
+        c.fence_changed();
+        let out = FixIn { lon_e7: -1_200_000_000, ..at(20_000) };
+        for t in 1..10 {
+            assert_eq!(c.fix(&out, Mode::Flight, t, &p), Decision::Nothing);
+        }
+        assert!(cutdown_fence_keys_are_the_box());
+    }
+
+    fn cutdown_fence_keys_are_the_box() -> bool {
+        (71..=75).all(is_fence_key) && is_fence_key(81) && !is_fence_key(70)
+    }
+
+    #[test]
+    fn swapped_edges_are_refused() {
+        let mut cfg = Config {
+            fence_enabled: true,
+            fence_lat_min_e7: 300_000_000,
+            fence_lat_max_e7: 400_000_000,
+            fence_lon_min_e7: -1_210_000_000,
+            fence_lon_max_e7: -1_230_000_000,
+            ..Config::default()
+        };
+        assert_eq!(fence_from_config(&cfg), Err(FenceProblem::LongitudeSwapped));
+        assert_eq!(Policy::from_config(&cfg).fence, None);
+        cfg.fence_antimeridian = true;
+        assert!(fence_from_config(&cfg).is_ok_and(|f| f.is_some()));
+        cfg.fence_lat_min_e7 = 500_000_000;
+        assert_eq!(fence_from_config(&cfg), Err(FenceProblem::LatitudeSwapped));
     }
 
     #[test]
@@ -358,7 +463,7 @@ mod tests {
     #[test]
     fn retries_wait_and_attempts_run_out() {
         let p = policy();
-        let mut c = Cutdown::boot(0, 0, &p);
+        let mut c = Cutdown::boot(0, false, 0, &p);
         for t in 1..=3 {
             c.fix(&at(31_000), Mode::Flight, t, &p);
         }
@@ -381,11 +486,11 @@ mod tests {
     #[test]
     fn a_reset_does_not_resume_a_burn_and_quiets_the_rules() {
         let p = policy();
-        let mut c = Cutdown::boot(0, 0, &p);
+        let mut c = Cutdown::boot(0, false, 0, &p);
         c.arm(0, &p);
         assert!(matches!(c.fire(1, &p), Decision::Burn { .. }));
         // Reset mid-burn: the crumb says one attempt.
-        let mut c = Cutdown::boot(c.attempts(), 1_000, &p);
+        let mut c = Cutdown::boot(c.attempts(), c.fence_seen_inside(), 1_000, &p);
         assert!(!c.burning());
         assert!(!c.armed(1_000));
         for t in 1_000..1_010 {
