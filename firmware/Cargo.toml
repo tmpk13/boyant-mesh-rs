@@ -39,6 +39,9 @@ lora-phy = "3.0.1"
 embedded-hal-bus = { version = "0.3", features = ["async"] }
 # The command check: the same software AES the host tests run.
 aes = "0.8"
+# Read by the ground role to print what the mesh delivers.
+nano-mesh-telemetry = { git = "https://github.com/coffee-and-telesense/nano-mesh-telemetry", rev = "aa5d700129643121e18ce6b8c0f1b3e042db682b" }
+embedded-nano-mesh = "3.2"
 critical-section = "1.2"
 
 [features]
@@ -47,3 +50,6 @@ debug-sleep = []
 # A build that transmits a CW carrier on the CC1200 for the frequency
 # calibration (mise run cw).
 cw-test = []
+# The ground role for the mesh (ground.rs): mesh slots back to back, what
+# arrives printed on DBG_TX, an uplink mailbox written over SWD.
+ground = []

@@ -98,6 +98,20 @@ arg "<command>" var=#true help="ping, arm, fire, disarm, reset, mode <wire>, set
 '''
 run = 'cargo run -q -p boyant-tools -- sign "${usage_keyfile}" "${usage_serial}" "${usage_counter}" ${usage_command}'
 
+[tasks.ground]
+description = "Flash the ground-role build: the mesh in a loop, what it hears printed on DBG_TX, an uplink mailbox"
+run = "cargo run -q -p boyant-firmware --target thumbv7em-none-eabi --release --features ground"
+
+[tasks.uplink]
+description = "Hand a ground-role board a signed command (the mesh payload from mise run sign, in hex) to broadcast"
+usage = 'arg "<hex>" help="The mesh payload line mise run sign printed"'
+run = '''
+set -e
+bytes=$(echo "${usage_hex}" | sed 's/../0x& /g')
+probe-rs write --chip "$CHIP" b8 0x2000FF01 $bytes
+probe-rs write --chip "$CHIP" b8 0x2000FF00 0xa5
+'''
+
 [tasks.fetch-altos]
 description = "Clone AltOS 1.9.22 (the CC1200 reference the driver is ported from) into ref/altos-1.9.22 over git:// and check its commit"
 run = """

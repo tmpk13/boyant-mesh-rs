@@ -69,6 +69,9 @@ pub struct State {
     pub burn_attempts: u8,
     /// The mesh node's counters, for its statistics packet.
     pub mesh_tx: u16,
+    /// A signed command frame for the next mesh slot to broadcast (the
+    /// ground role's uplink).
+    pub uplink: Option<[u8; boyant_proto::command::FRAME_LEN]>,
 }
 
 pub static STATE: Mutex<CriticalSectionRawMutex, RefCell<Option<State>>> = Mutex::new(RefCell::new(None));

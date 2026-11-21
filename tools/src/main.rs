@@ -337,7 +337,8 @@ fn cmd_size(path: &str) -> R {
     }
     let flash_max = (boyant_proto::flashmap::APP_PAGES * PAGE_LEN) as usize;
     println!("flash {flash} of {flash_max} bytes ({}%)", flash * 100 / flash_max);
-    println!("ram   {ram} of 65536 bytes ({}%), the rest is stack", ram * 100 / 65536);
+    // 64 KB less the ground role's 256-byte mailbox at the top (memory.x).
+    println!("ram   {ram} of 65280 bytes ({}%), the rest is stack", ram * 100 / 65280);
     if flash > flash_max {
         return Err("the image does not fit the application pages".into());
     }

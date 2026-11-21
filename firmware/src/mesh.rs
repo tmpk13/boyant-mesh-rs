@@ -211,6 +211,9 @@ async fn slot(lora: &mut Radio2, node: &mut NanoMesh, listen_ms: u16) -> Result<
     if let Some(bytes) = proto_mesh::encode(&ns) {
         let _ = node.originate(&bytes, cfg.mesh_lifetime);
     }
+    if let Some(frame) = shared::with(|s| s.uplink.take()) {
+        let _ = node.originate(&frame, cfg.mesh_lifetime);
+    }
 
     let deadline = Instant::now() + Duration::from_millis(u64::from(listen_ms));
     let mut buf = [0u8; FRAME_LEN];
@@ -248,7 +251,10 @@ async fn slot(lora: &mut Radio2, node: &mut NanoMesh, listen_ms: u16) -> Result<
             Ok(Ok((len, _status))) => {
                 let len = usize::from(len).min(FRAME_LEN);
                 node.received(&buf[..len], now_ms());
-                while let Some((_src, payload)) = node.delivered() {
+                while let Some((src, payload)) = node.delivered() {
+                    #[cfg(feature = "ground")]
+                    report(src, &payload).await;
+                    let _ = src;
                     crate::cutdown::check_frame(&payload);
                 }
             }
@@ -259,6 +265,31 @@ async fn slot(lora: &mut Radio2, node: &mut NanoMesh, listen_ms: u16) -> Result<
         }
     }
     Ok(())
+}
+
+/// The ground role prints every delivered packet on `DBG_TX`.
+#[cfg(feature = "ground")]
+async fn report(src: u32, payload: &[u8]) {
+    use nano_mesh_telemetry::TelemetryPacket;
+    let Ok(data) = embedded_nano_mesh::PacketDataBytes::from_slice(payload) else {
+        return;
+    };
+    match TelemetryPacket::from_packet_data(&data) {
+        Some(TelemetryPacket::Sensor(p)) => {
+            crate::status::line(format_args!("mesh {} sensor epoch {} n {}", src, p.epoch, p.count)).await;
+            for m in p.measurements.iter().take(usize::from(p.count)) {
+                crate::status::line(format_args!("  {:?} {}", m.kind, m.value)).await;
+            }
+        }
+        Some(TelemetryPacket::NodeStats(n)) => {
+            crate::status::line(format_args!(
+                "mesh {} stats epoch {} boots {} rx {} bad {}",
+                src, n.epoch, n.reboot_count, n.rx_useful, n.rx_bad
+            ))
+            .await;
+        }
+        None => crate::status::line(format_args!("mesh {} {} bytes", src, payload.len())).await,
+    }
 }
 
 #[embassy_executor::task]

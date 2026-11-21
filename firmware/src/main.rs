@@ -9,6 +9,9 @@
 
 #![no_std]
 #![no_main]
+// The ground role leaves the flight path's scheduler out, and with it the
+// only callers of the stores' writers and the bench checks.
+#![cfg_attr(feature = "ground", allow(dead_code))]
 
 mod battery;
 mod board;
@@ -17,10 +20,13 @@ mod cutdown;
 mod downlink;
 mod flash;
 mod gnss;
+#[cfg(feature = "ground")]
+mod ground;
 mod log;
 mod mesh;
 mod monitor;
 mod panic;
+#[cfg(not(feature = "ground"))]
 mod scheduler;
 mod sensors;
 mod shared;
@@ -112,6 +118,7 @@ async fn main(spawner: Spawner) {
         boots,
         burn_attempts,
         mesh_tx: 0,
+        uplink: None,
     });
 
     // What the boot found goes into the log first.
@@ -222,5 +229,11 @@ async fn main(spawner: Spawner) {
     spawner.spawn(mesh::mesh_task(subghz, iv).unwrap());
     spawner.spawn(gnss::gnss_task(gnss_pins).unwrap());
     spawner.spawn(downlink::downlink_task(cc1200_spi, radio_rst, gpio2).unwrap());
+    #[cfg(not(feature = "ground"))]
     spawner.spawn(scheduler::scheduler(mode, burn_attempts).unwrap());
+    #[cfg(feature = "ground")]
+    {
+        let _ = (mode, burn_attempts);
+        spawner.spawn(ground::ground_task().unwrap());
+    }
 }
