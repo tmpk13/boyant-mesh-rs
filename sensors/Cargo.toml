@@ -13,3 +13,8 @@ defmt = ["dep:defmt"]
 defmt = { workspace = true, optional = true }
 embedded-hal.workspace = true
 embedded-hal-async.workspace = true
+
+[dev-dependencies]
+# block_on for the host tests: the fake buses complete every future on its
+# first poll, so a busy-polling executor is all they need.
+embassy-futures = "0.1.2"
