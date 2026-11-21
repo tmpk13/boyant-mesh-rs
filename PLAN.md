@@ -50,12 +50,15 @@ re-derives the mode from GNSS or pressure.
 |-|-|-|
 | `proto/` | `no_std` policy and formats (package `boyant-proto`; a crate named `core` would shadow Rust's own): modes, schedule, the radio token, cutdown policy, supervision bounds, config keys, telemetry packets, log and crumb records | any; tested on the host |
 | `cc1200/` | `no_std` CC1200 driver over `embedded-hal-async` SPI: register map, strobes, FIFO, packet transmit and receive, sleep, calibration | any; tested on the host against a fake chip |
-| `firmware/` | Embassy binary: tasks, the GNSS, sensor and LoRa drivers, flash, watchdog, panic handler | `thumbv7em-none-eabi` |
-| `tools/` | log and crumb decoder, config writer over probe-rs, telemetry decoder | host |
+| `sensors/` | `no_std` SCD40, BME688 and AS3935 drivers and the BMV080 probe over `embedded-hal-async` I2C, and the bus policy | any; tested on the host against fake devices |
+| `firmware/` | Embassy binary: tasks, the GNSS and LoRa glue, flash, watchdog, panic handler; `ground` and `cw-test` builds | `thumbv7em-none-eabi` |
+| `tools/` | log and crumb decoder, config and key page images, command signer, size, energy budget, telemetry decoder | host |
 
 The exhaustive explorer is `midair-explore` from telemetry-in-midair-rs, a
-dependency-free host crate, taken as a git dev-dependency pinned to a
-commit (`f56aee36f3e9`) rather than copied.
+dependency-free host crate, copied into `explore/`: the commit the plan
+first pinned is not on that repo's public remote
+([NOTES.md](NOTES.md#the-explorer)). The sensor drivers got a crate of
+their own so that they are tested on the host like the CC1200's.
 
 ## Reliability, carried over from telemetry-in-midair-rs
 
