@@ -112,7 +112,7 @@ sequenceDiagram
 
 | Timer | Use |
 |-|-|
-| LPTIM1 | Embassy's time driver: the only timer that runs in Stop2 ([notes/build.md](notes/build.md#embassy)) |
+| LPTIM1 | Embassy's time driver, on the LSI: the only timer that runs in Stop2 ([notes/build.md](notes/build.md#embassy)) |
 | RTC wakeup | the watchdog's warning stage, on the LSI like the IWDG ([notes/reliability.md](notes/reliability.md#watchdog)) |
 | TIM1 | PPS capture on CH3 |
 | TIM2 | counts the AS3935's LCO on ETR (PA0, AF14) to tune its antenna |

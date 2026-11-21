@@ -153,8 +153,8 @@ the flight checklist is [docs/CHECKLIST.md](docs/CHECKLIST.md).
   boot check reports any drift.
 - Clocks: MSI at 48 MHz; HSI16 started explicitly before USART2 and LPUART1
   use it (the earlier Wio-E5 firmware hung on a UART kernel clock that was
-  selected but never started). LSE for the RTC if the module's crystal
-  starts, else LSI.
+  selected but never started). The LSI for the RTC and LPTIM1; the LSE
+  stays off ([notes/reliability.md](notes/reliability.md#low-speed-clock)).
 - PA15, the burn gate, is driven high (FET off) before anything else in
   `main`.
 - Bench: the ADC reference check ([notes/sensors.md](notes/sensors.md#battery-voltage)).

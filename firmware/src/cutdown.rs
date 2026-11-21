@@ -77,8 +77,8 @@ pub fn check_frame(frame: &[u8]) {
 }
 
 /// Busy-wait `ms` milliseconds on the core clock (MSI, 48 MHz), not on
-/// Embassy's time: the burn's length must not depend on the LSE, whose
-/// failure would freeze every Embassy timer with the gate on.
+/// Embassy's time: the burn's length depends on nothing but the core
+/// running, so no timer fault can hold the gate on.
 fn spin_ms(ms: u32) {
     for _ in 0..ms {
         cortex_m::asm::delay(48_000);

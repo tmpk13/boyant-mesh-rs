@@ -45,14 +45,15 @@ current; the bench reads it.
 
 ## Time base
 
-`embassy-time` runs at 32 000 ticks per second (`tick-hz-32_000`).
-Embassy's LPTIM1 time driver divides its clock by a power of two to the
-tick rate and panics at boot otherwise (`time_driver/lptim.rs`): with
-32 768 Hz ticks, a board whose LSE failed and fell back to the LSI
-(32 kHz) would panic on every boot. At 32 000 Hz the LSI is exact and the
-LSE runs embassy time 2.4 % fast: every wait and bound is 2.4 % short,
-inside every margin here. The RTC calendar and the UART baud rates do not
-depend on it.
+`embassy-time` runs at 32 000 ticks per second (`tick-hz-32_000`), and
+LPTIM1 counts the LSI (32 kHz nominal) with a prescaler of 1. Embassy's
+LPTIM1 time driver divides its clock by a power of two to the tick rate
+and panics at boot otherwise (`time_driver/lptim.rs`), so 32 768 Hz ticks
+would panic on the LSI. The LSI's 29.5 to 34 kHz (DS13105 table 58) makes
+every wait and bound up to 8 % long or 6 % short, inside every margin
+here; the IWDG and the warning stage count the same LSI, so their ratio
+holds. The UART baud rates and the burn's length do not depend on it.
+Why not the LSE: [reliability.md](reliability.md#low-speed-clock).
 
 ## The explorer
 
@@ -88,3 +89,18 @@ level 1 to level 0 mass-erases the flash, SRAM and backup registers (RM0461
 section 3.5.1): the AT firmware and its LoRaWAN keys are gone for good. Ask
 before doing it on a module whose firmware anyone wants to keep.
 STM32CubeProgrammer does it from the option-byte page (RDP = 0xAA).
+
+## Bench debugging
+
+The bench probe, a Picoprobe (CMSIS-DAP), has no NRST line to the board,
+so `--connect-under-reset` (`mise run run`) fails; plain SWD works while
+the core is awake. `mise run bench` builds with `debug-sleep`, which keeps
+the debug clocks on in sleep and holds a wake guard so the core never
+enters Stop (there the flash is powered down and a probe reads zeros or
+cannot connect), flashes with OpenOCD and streams the log with
+`probe-rs attach --no-catch-reset --no-catch-hardfault`. By default
+probe-rs catches a reset: it halts the core at the reset vector and exits
+with "Exception", and the halted core then waits for the IWDG. A probe
+reaches the flight build only while it is awake; NRST is the reliable
+way in. Sampling the PC (OpenOCD `halt`, `reg pc`, `resume`, then
+`llvm-addr2line`) is how the LPTIM1 hang was found.

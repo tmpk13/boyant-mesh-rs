@@ -82,7 +82,7 @@ pub fn fill_tasks(c: &mut Crumb, sup: &Supervisor, now: u32) {
 pub async fn monitor(mut ring: LogRing) {
     let mut rtc_ok = crate::watchdog::start_warning();
     if !rtc_ok {
-        crate::shared::fault_detail(boyant_proto::health::Fault::Lse, 0x10);
+        crate::shared::fault_detail(boyant_proto::health::Fault::Rtc, 0x10);
     }
     loop {
         Timer::after_millis(u64::from(MONITOR_PERIOD_MS)).await;
@@ -96,7 +96,7 @@ pub async fn monitor(mut ring: LogRing) {
                 if armed != rtc_ok {
                     rtc_ok = armed;
                     if !armed {
-                        crate::shared::fault_detail(boyant_proto::health::Fault::Lse, 0x11);
+                        crate::shared::fault_detail(boyant_proto::health::Fault::Rtc, 0x11);
                     }
                 }
                 // The snapshot keeps a reason written for a reset that is on

@@ -251,6 +251,18 @@ pub async fn scheduler(start_mode: Mode, burn_attempts: u8, fence_seen: bool) {
             }
         }
 
+        let (r, fix) = shared::with(|s| (s.readings, s.fix));
+        defmt::info!(
+            "readings: batt {} mV, bme688 {} Pa {} cC {} c%RH {} ohm, scd40 {} ppm, fix {}",
+            r.battery_mv,
+            r.pressure_pa,
+            r.temp_cc,
+            r.rh_cpct,
+            r.gas_ohm,
+            r.co2_ppm,
+            fix
+        );
+
         // 5. The downlink and its command window; the RDF tone.
         if plan.downlink != schedule::Downlink::None || plan.listen_ms != 0 || plan.rdf {
             let id = new_job_id();

@@ -43,8 +43,16 @@ pub struct Pins {
     pub on_off: Output<'static>,
 }
 
+/// Baud rates tried until the receiver's NMEA reads: AT6558R modules ship
+/// at 9600, the chip itself documents none (DS-AT6558-R section 5.3 gives
+/// only the 256000 maximum and auto-baud).
+const RATES: [u32; 7] = [9_600, 115_200, 38_400, 57_600, 19_200, 4_800, 230_400];
+
 /// What survives between sessions.
 struct State {
+    baud: u32,
+    /// Sessions in a row that heard bytes but no NMEA line: a wrong rate.
+    garbled_sessions: u8,
     splitter: Splitter,
     epochs: FixAccumulator,
     conf: Configurator,
@@ -111,7 +119,8 @@ fn to_sats(s: &Satellites) -> SatList {
 /// Returns whether a valid fix arrived.
 async fn session(pins: &mut Pins, st: &mut State, until: Instant, want_fix: bool) -> bool {
     let mut cfg = usart::Config::default();
-    cfg.baudrate = 9_600;
+    cfg.baudrate = st.baud;
+    let lines_before = st.splitter.stats().lines;
     let Ok(uart) = Uart::new(
         pins.usart.reborrow(),
         pins.rx.reborrow(),
@@ -207,6 +216,14 @@ async fn session(pins: &mut Pins, st: &mut State, until: Instant, want_fix: bool
             }
         }
     }
+    let stats = st.splitter.stats();
+    defmt::info!(
+        "gnss: heard {}, fix {}, splitter {}, conf done {}",
+        heard,
+        got_fix,
+        stats,
+        st.conf.is_done()
+    );
     if !st.reported && st.conf.is_done() {
         st.reported = true;
         let r = st.conf.report();
@@ -222,6 +239,11 @@ async fn session(pins: &mut Pins, st: &mut State, until: Instant, want_fix: bool
             shared::fault_detail(Fault::GnssConfig, r.failures() as u32);
         }
     }
+    if heard && st.splitter.stats().lines == lines_before {
+        st.garbled_sessions = st.garbled_sessions.saturating_add(1);
+    } else if heard {
+        st.garbled_sessions = 0;
+    }
     if heard {
         st.silent_sessions = 0;
     } else {
@@ -231,10 +253,63 @@ async fn session(pins: &mut Pins, st: &mut State, until: Instant, want_fix: bool
     got_fix
 }
 
+/// Listen at each rate in turn until NMEA lines come through; the rate that
+/// gives at least two wins. `None` when none does (the receiver silent, or
+/// at a rate not in the list).
+async fn scan(pins: &mut Pins) -> Option<u32> {
+    for &rate in &RATES {
+        beat(Task::Gnss, Phase::GnssConfig);
+        let mut cfg = usart::Config::default();
+        cfg.baudrate = rate;
+        let Ok(uart) = Uart::new(
+            pins.usart.reborrow(),
+            pins.rx.reborrow(),
+            pins.tx.reborrow(),
+            pins.tx_dma.reborrow(),
+            pins.rx_dma.reborrow(),
+            crate::Irqs,
+            cfg,
+        ) else {
+            continue;
+        };
+        let (_tx, rx) = uart.split();
+        let mut dma_buf = [0u8; 512];
+        let mut rx = rx.into_ring_buffered(&mut dma_buf);
+        let mut splitter = Splitter::new();
+        let mut chunk = [0u8; 64];
+        let until = Instant::now() + Duration::from_millis(2_200);
+        let mut lines = 0u32;
+        while Instant::now() < until && lines < 2 {
+            let left = until - Instant::now();
+            if let Ok(Ok(n)) = with_timeout(left, rx.read(&mut chunk)).await {
+                splitter.feed(&chunk[..n], |item| {
+                    if matches!(item, Item::Nmea(_)) {
+                        lines += 1;
+                    }
+                });
+            }
+        }
+        defmt::info!("gnss: {} baud gives {} lines", rate, lines);
+        if lines >= 2 {
+            return Some(rate);
+        }
+    }
+    None
+}
+
 #[embassy_executor::task]
 pub async fn gnss_task(mut pins: Pins) {
     pps_setup();
+    // The receiver starts with the board; half a second lets it boot
+    // before listening for its rate.
+    Timer::after_millis(500).await;
+    let baud = scan(&mut pins).await;
+    if baud.is_none() {
+        shared::fault(Fault::GnssSilent);
+    }
     let mut st = State {
+        baud: baud.unwrap_or(RATES[0]),
+        garbled_sessions: 0,
         splitter: Splitter::new(),
         epochs: FixAccumulator::new(),
         conf: Configurator::new(Plan::BALLOON),
@@ -271,6 +346,19 @@ pub async fn gnss_task(mut pins: Pins) {
                 let got = session(&mut pins, &mut st, until, false).await;
                 GNSS_DONE.signal((id, got));
             }
+        }
+        // Bytes but no lines for three sessions: the rate changed (a
+        // receiver reset to its default); look for it again.
+        if st.garbled_sessions >= 3 {
+            let on = pins.on_off.is_set_high();
+            pins.on_off.set_high();
+            if let Some(b) = scan(&mut pins).await {
+                st.baud = b;
+            }
+            if !on {
+                pins.on_off.set_low();
+            }
+            st.garbled_sessions = 0;
         }
         // A receiver that said nothing for three sessions gets a power
         // cycle through its ON_OFF line.

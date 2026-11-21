@@ -12,7 +12,8 @@ task that does it or checks it. The bench steps of [PLAN.md](../PLAN.md)
 2. **Set the option bytes** with the command `mise run optbytes` prints.
    The boot logs any drift from the expected set; `mise run log` shows it.
 3. **Flash** with `mise run run` and watch the defmt log: the boot line
-   names the reset cause, the crumb, the mode and whether the LSE started.
+   names the reset cause, the crumb and the mode. `mise run run` connects
+   under reset, so the probe needs NRST wired.
 4. **Calibrate the CC1200**: `mise run cw` with a callsign in the config,
    measure the carrier, compute the calibration as AltOS does
    (`cal * 434550 / measured_khz`), set `cc1200_cal`. The CW build stops

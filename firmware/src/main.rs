@@ -1,8 +1,8 @@
 //! Firmware for the cc1200-balloon-v1 board's Wio-E5 (STM32WLE5JC).
 //!
 //! The boot, in order: the burn gate off, the IWDG's long timeout, the reset
-//! cause and the crumb read before anything can disturb them, a bounded LSE
-//! start (`board::early`); Embassy's clocks; this boot's crumb written
+//! cause and the crumb read before anything can disturb them
+//! (`board::early`); Embassy's clocks; this boot's crumb written
 //! before any task exists; the event log's head, the config and the
 //! cutdown key from flash; the boot written to the log; then the tasks.
 //! Every task beats a heartbeat the monitor checks (`monitor`).
@@ -71,8 +71,13 @@ bind_interrupts!(pub struct Irqs {
 #[embassy_executor::main(executor = "embassy_stm32::executor::Executor", entry = "cortex_m_rt::entry")]
 async fn main(spawner: Spawner) {
     let early = board::early();
-    let p = embassy_stm32::init(board::config(&early));
-    board::enable_lse_css(&early);
+    let p = embassy_stm32::init(board::config());
+    board::after_init();
+    // The bench build stays out of Stop: there the flash is powered down
+    // and the backup registers unclocked, so a probe reads zeros or garbage,
+    // or cannot connect at all. The guard is never dropped.
+    #[cfg(feature = "debug-sleep")]
+    core::mem::forget(embassy_stm32::rcc::WakeGuard::new(embassy_stm32::rcc::StopMode::Stop1));
     monitor::start();
 
     // This boot's crumb, before any task exists: the mode carried over a
@@ -93,13 +98,12 @@ async fn main(spawner: Spawner) {
         ..Crumb::default()
     });
     defmt::info!(
-        "boot {}: cause {}, csr {=u32:#010x}, crumb {}, mode {}, lse {}",
+        "boot {}: cause {}, csr {=u32:#010x}, crumb {}, mode {}",
         boots,
         early.cause,
         board::csr_flags(early.csr),
         previous.map(|c| c.reason),
-        mode,
-        early.lse
+        mode
     );
 
     // The flash: the log's head, the config, the key.
@@ -169,9 +173,6 @@ async fn main(spawner: Spawner) {
         shared::with(|s| s.health.count(Fault::OptionBytes));
         defmt::warn!("option bytes {=u32:#010x}, expected {=u32:#010x}", early.optr, optbytes::EXPECTED);
     }
-    if !early.lse {
-        shared::fault_detail(Fault::Lse, u32::from(early.lse_distrusted));
-    }
 
     // The console.
     let mut lp_cfg = usart::Config::default();
@@ -194,6 +195,11 @@ async fn main(spawner: Spawner) {
     // The sensors: I2C1 on PB6/PB7 at 100 kHz, the AS3935 interrupt on PA0.
     let mut i2c_cfg = i2c::Config::default();
     i2c_cfg.frequency = embassy_stm32::time::Hertz(100_000);
+    // Embassy's own bound on its busy-waits inside a transaction (the wait
+    // for START to clear runs inside a poll, without yielding): 50 ms
+    // rather than its default second, so a stuck bus holds the executor
+    // that long at most. A transaction is about 4 ms at most here.
+    i2c_cfg.timeout = embassy_time::Duration::from_millis(50);
     let i2c = i2c::I2c::new(p.I2C1, p.PB6, p.PB7, p.DMA1_CH5, p.DMA1_CH6, Irqs, i2c_cfg);
     let as3935_irq = ExtiInput::new(p.PA0, p.EXTI0, Pull::None, Irqs);
 

@@ -27,7 +27,7 @@ noted; none of it has run on hardware yet.
 | H3 | Fixed: workers wait for jobs with an hourly re-beat. |
 | H4 | Fixed: HardFault and DefaultHandler handlers; the gate off first in the warning stage; flip-link. |
 | H5 | Fixed: WUTWF waited up to 10 ms, WUTR and WUCKSEL written with the timer stopped, WUTE in its own write, read back and counted; the boot stops the previous countdown. Bench: the re-arm on the board. |
-| H6 | Fixed: the RTC runs on the LSI; the LSE drives only LPTIM1, under its CSS; a failed or suspect LSE is not trusted again; the burn is timed in core cycles. |
+| H6 | Fixed: every low-speed clock is the LSI and the LSE stays off, after the bench showed a failing crystal stopping LPTIM1 inside a masked wait ([notes/reliability.md](../notes/reliability.md#low-speed-clock)); the burn is timed in core cycles. |
 | M1, M3 to M8 | Fixed. M8's continuous-mode policy is in notes/radio.md, "The token in continuous modes". |
 | M2 | Fixed: ground goes to descent on a fall and to flight when high. |
 | L1 | Documented, not fixed: Stop1, not Stop2, while the drivers are kept (notes/build.md, Embassy). |

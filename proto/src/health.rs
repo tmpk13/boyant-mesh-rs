@@ -36,8 +36,8 @@ pub enum Fault {
     FlashEcc = 13,
     /// A flash erase or program reported an error.
     FlashWrite = 14,
-    /// The LSE did not start; the RTC runs on the LSI.
-    Lse = 15,
+    /// The RTC did not take the warning stage's countdown.
+    Rtc = 15,
     /// The option bytes differ from the expected set.
     OptionBytes = 16,
     /// The AES peripheral did not finish.
@@ -62,7 +62,7 @@ impl Fault {
         Fault::Lora,
         Fault::FlashEcc,
         Fault::FlashWrite,
-        Fault::Lse,
+        Fault::Rtc,
         Fault::OptionBytes,
         Fault::Aes,
         Fault::CommandRefused,
@@ -90,7 +90,7 @@ impl Fault {
             Fault::Lora => "lora",
             Fault::FlashEcc => "flash ecc",
             Fault::FlashWrite => "flash write",
-            Fault::Lse => "lse",
+            Fault::Rtc => "rtc",
             Fault::OptionBytes => "option bytes",
             Fault::Aes => "aes",
             Fault::CommandRefused => "command refused",

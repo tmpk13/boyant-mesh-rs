@@ -22,8 +22,8 @@ boyant-sensors = { workspace = true, features = ["defmt"] }
 # timer that runs in Stop2 (DS13105 section 3.23.3), so it is the time driver.
 embassy-stm32 = { version = "0.6.0", features = ["defmt", "stm32wle5jc", "rt", "exti", "unstable-pac", "time-driver-lptim1", "executor-thread"] }
 embassy-executor = { version = "0.10.0", features = ["defmt"] }
-# 32 kHz ticks: exact on the LSI, 2.4 % fast on the LSE (notes/build.md, Time base).
-embassy-time = { version = "0.5.1", features = ["defmt", "tick-hz-32_000"] }
+# 32 kHz ticks: LPTIM1 counts the 32 kHz LSI with a prescaler of 1.
+embassy-time = { version = "0.5.1", features = ["defmt", "defmt-timestamp-uptime-ms", "tick-hz-32_000"] }
 embassy-sync = { version = "0.8.0", features = ["defmt"] }
 embassy-futures = "0.1.2"
 
@@ -45,7 +45,8 @@ embedded-nano-mesh = "3.2"
 critical-section = "1.2"
 
 [features]
-# Keep the debug port alive in Stop2 (about 1 mA): for bench work with a probe.
+# Bench work with a probe: the debug port alive in sleep, and no Stop mode
+# at all (a few mA), so SWD reads of flash and the backup registers work.
 debug-sleep = []
 # A build that transmits a CW carrier on the CC1200 for the frequency
 # calibration (mise run cw).

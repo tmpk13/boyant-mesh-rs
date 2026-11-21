@@ -155,6 +155,7 @@ fn record(health: &mut BusHealth, dev: Device, fault: Option<I2cFault>, policy: 
                 Device::Bmv080 => Fault::Bmv080,
             };
             shared::fault_detail(which, f as u32);
+            defmt::warn!("i2c: {} failed: {}", dev, f);
             if reaction.recover_bus {
                 beat(Task::Sensors, Phase::BusRecover);
                 let released = recover_bus();
@@ -221,6 +222,35 @@ pub async fn sensors_task(i2c: BoundedI2c, mut as3935_irq: ExtiInput<'static, As
     let policy = BusPolicy::DEFAULT;
     let mut health = BusHealth::new();
 
+    // Who answers on the bus, for the bench log: a single 0x00 byte, which
+    // on these parts sets a register pointer or begins a command and
+    // changes nothing, to the AS3935's 0x03 and to 0x08 through 0x77 (0x04
+    // to 0x07 are the high-speed master codes, which nothing acknowledges).
+    // A write, not a read: Embassy's DMA read of an address nobody
+    // acknowledges ends only at the timeout, and an empty write never
+    // reaches the bus. Each address beats; three timeouts in a row (a bus
+    // that does not clock at all) end the scan.
+    let mut answered: heapless::Vec<u8, 16> = heapless::Vec::new();
+    let mut timeouts = 0u8;
+    for addr in core::iter::once(0x03u8).chain(0x08..=0x77) {
+        beat(Task::Sensors, Phase::BusRecover);
+        match Dev.write(addr, &[0x00]).await {
+            Ok(()) => {
+                let _ = answered.push(addr);
+                timeouts = 0;
+            }
+            Err(I2cFault::Timeout) => {
+                timeouts += 1;
+                if timeouts >= 3 {
+                    defmt::warn!("i2c: three timeouts in a row at {=u8:#x}, scan stopped", addr);
+                    break;
+                }
+            }
+            Err(_) => timeouts = 0,
+        }
+    }
+    defmt::info!("i2c: answering {=[u8]:#x}", answered.as_slice());
+
     // The BMV080: who answers.
     beat(Task::Sensors, Phase::Bmv080);
     {
@@ -235,11 +265,19 @@ pub async fn sensors_task(i2c: BoundedI2c, mut as3935_irq: ExtiInput<'static, As
     let mut scd = Scd40::new(Dev, Delay);
     beat(Task::Sensors, Phase::Scd40);
     let r = scd.init().await;
+    if let Err(e) = &r {
+        defmt::warn!("scd40 init: {}", e);
+    }
+    let mut scd_up = r.is_ok();
     record(&mut health, Device::Scd40, r.as_ref().err().map(boyant_sensors::bus::Classify::fault), &policy);
 
     let mut bme = Bme688::new(Dev, Delay, bme688::ADDRESS);
     beat(Task::Sensors, Phase::Bme688);
     let r = bme.init().await;
+    if let Err(e) = &r {
+        defmt::warn!("bme688 init: {}", e);
+    }
+    let mut bme_up = r.is_ok();
     record(&mut health, Device::Bme688, r.as_ref().err().map(boyant_sensors::bus::Classify::fault), &policy);
 
     let mut lightning = As3935::new(Dev, Delay);
@@ -303,17 +341,30 @@ pub async fn sensors_task(i2c: BoundedI2c, mut as3935_irq: ExtiInput<'static, As
         }
         if job.bme688 && health.attempt(Device::Bme688, now) != Attempt::Skip {
             beat(Task::Sensors, Phase::Bme688);
-            match bme.measure(&bme688::Config::default()).await {
-                Ok(r) => {
-                    shared::with(|s| {
-                        s.readings.temp_cc = Some(r.temp_cc);
-                        s.readings.pressure_pa = Some(r.pressure_pa);
-                        s.readings.rh_cpct = Some((r.rh_mpct / 10).min(u32::from(u16::MAX)) as u16);
-                        s.readings.gas_ohm = r.gas_valid.then_some(r.gas_ohm);
-                    });
-                    record(&mut health, Device::Bme688, None, &policy);
+            // A sensor that did not come up at boot is brought up when it
+            // is next due: its calibration must be read before a reading.
+            // A bring-up that fails is the fault filed (a NACK, for a
+            // sensor that is not there), not the driver's refusal to
+            // measure uncalibrated.
+            if !bme_up {
+                match bme.init().await {
+                    Ok(_) => bme_up = true,
+                    Err(e) => record(&mut health, Device::Bme688, Some(boyant_sensors::bus::Classify::fault(&e)), &policy),
                 }
-                Err(e) => record(&mut health, Device::Bme688, Some(boyant_sensors::bus::Classify::fault(&e)), &policy),
+            }
+            if bme_up {
+                match bme.measure(&bme688::Config::default()).await {
+                    Ok(r) => {
+                        shared::with(|s| {
+                            s.readings.temp_cc = Some(r.temp_cc);
+                            s.readings.pressure_pa = Some(r.pressure_pa);
+                            s.readings.rh_cpct = Some((r.rh_mpct / 10).min(u32::from(u16::MAX)) as u16);
+                            s.readings.gas_ohm = r.gas_valid.then_some(r.gas_ohm);
+                        });
+                        record(&mut health, Device::Bme688, None, &policy);
+                    }
+                    Err(e) => record(&mut health, Device::Bme688, Some(boyant_sensors::bus::Classify::fault(&e)), &policy),
+                }
             }
         }
         if job.scd40 {
@@ -324,16 +375,24 @@ pub async fn sensors_task(i2c: BoundedI2c, mut as3935_irq: ExtiInput<'static, As
         }
         if job.scd40 && health.attempt(Device::Scd40, now) != Attempt::Skip {
             beat(Task::Sensors, Phase::Scd40);
-            let pressure = shared::with(|s| s.readings.pressure_pa);
-            match scd.measure_once(pressure, &scd40::Timing::DEFAULT).await {
-                Ok(m) => {
-                    shared::with(|s| {
-                        s.readings.co2_ppm = Some(m.co2_ppm);
-                        s.readings.scd40_temp_cc = Some(m.temp_cc);
-                    });
-                    record(&mut health, Device::Scd40, None, &policy);
+            if !scd_up {
+                match scd.init().await {
+                    Ok(_) => scd_up = true,
+                    Err(e) => record(&mut health, Device::Scd40, Some(boyant_sensors::bus::Classify::fault(&e)), &policy),
                 }
-                Err(e) => record(&mut health, Device::Scd40, Some(boyant_sensors::bus::Classify::fault(&e)), &policy),
+            }
+            if scd_up {
+                let pressure = shared::with(|s| s.readings.pressure_pa);
+                match scd.measure_once(pressure, &scd40::Timing::DEFAULT).await {
+                    Ok(m) => {
+                        shared::with(|s| {
+                            s.readings.co2_ppm = Some(m.co2_ppm);
+                            s.readings.scd40_temp_cc = Some(m.temp_cc);
+                        });
+                        record(&mut health, Device::Scd40, None, &policy);
+                    }
+                    Err(e) => record(&mut health, Device::Scd40, Some(boyant_sensors::bus::Classify::fault(&e)), &policy),
+                }
             }
         }
         SENSOR_DONE.signal((id, ()));

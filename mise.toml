@@ -1,5 +1,6 @@
 [tools]
 "cargo:probe-rs-tools" = "0.31.0"
+"cargo:defmt-print" = "1.2.0"
 
 [env]
 CHIP = "STM32WLE5JCIx"
@@ -22,6 +23,19 @@ run = "cargo build -q -p boyant-firmware --target thumbv7em-none-eabi --release"
 [tasks.run]
 description = "Flash the firmware over SWD with probe-rs and stream its defmt log. The first flash of a factory Wio-E5 erases Seeed's firmware (notes/build.md, First SWD flash)"
 run = "cargo run -q -p boyant-firmware --target thumbv7em-none-eabi --release"
+
+[tasks.bench]
+description = "Build the bench firmware (debug kept on, never in Stop), flash it with OpenOCD over a CMSIS-DAP probe without NRST (the Picoprobe) and stream its defmt log"
+run = """
+set -e
+cargo build -q -p boyant-firmware --target thumbv7em-none-eabi --release --features debug-sleep
+openocd -f interface/cmsis-dap.cfg -c "transport select swd" -c "adapter speed 1000" -f target/stm32wlx.cfg -c "program target/thumbv7em-none-eabi/release/boyant verify reset exit"
+probe-rs attach --chip "$CHIP" --speed 1000 --no-catch-reset --no-catch-hardfault target/thumbv7em-none-eabi/release/boyant
+"""
+
+[tasks.attach]
+description = "Stream the defmt log of the firmware already running, without resetting it or halting it on a reset or a fault"
+run = "probe-rs attach --chip \"$CHIP\" --speed 1000 --no-catch-reset --no-catch-hardfault target/thumbv7em-none-eabi/release/boyant"
 
 [tasks.cw]
 description = "Flash a build that transmits a CW carrier on the CC1200 for the frequency calibration (needs a callsign in the build's config)"

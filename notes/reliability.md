@@ -1,18 +1,27 @@
 # Supervision, flash and clocks
 
-## LSE start
+## Low-speed clock
 
-`board::early` starts the LSE and gives it 3 s (DS13105 gives
-tSU(LSE) as 2 s typical, no maximum), because Embassy's clock setup waits
-for LSERDY without a bound: a dead crystal would hang every boot. A failed
-start is a logged fault and the LSI takes over. The crumb is read before
-Embassy runs, since Embassy resets the backup domain - erasing the TAMP
-registers - whenever the RTC clock it is given differs from the one
-running, which is exactly the boot after the LSE gave out. Once Embassy
-has the clocks, the LSE's clock security system is on (RM0461 6.2.11); a
-failure it detects sets LSECSSD, which survives every reset but a
-power-on, and the boot then leaves the LSE off. A warning-stage reset,
-which a stopped LSE causes, also leaves it off for the next boot.
+Every low-speed clock is the LSI: the IWDG's, the RTC's (the warning
+stage) and LPTIM1's (Embassy's time); the LSE stays off. The first design
+ran LPTIM1 from the LSE under its clock security system (CSS) and fell
+back to the LSI after a failure. On the bench (2026-11-20) the Wio-E5's
+crystal took more than 4 s to start after a backup-domain reset, then the
+CSS reported it failed (LSECSSD). LPTIM1 stopped with it, and Embassy's
+`set_alarm` (`time_driver/lptim.rs`) spins on CMPOK inside a critical
+section: sampled over SWD, the core sat there with interrupts masked, the
+warning stage could not fire, and the IWDG reset the board with only a
+stale snapshot in the crumb. A crystal that the cold stops in flight
+would do the same. The LSI cannot stop while the IWDG runs, and its 29.5
+to 34 kHz (DS13105 table 58) is close enough for every wait here
+([build.md](build.md#time-base)).
+
+Two traps of the LSE path, for anyone who brings it back: the CSS
+survives a system reset, and turning the LSE off while the CSS is on
+reads as a crystal failure; on the STM32WL that failure is also internal
+tamper 3, enabled at reset, which erases the backup registers and the
+crumb with them (RM0461 6.2.11 and 31.6.1). Only a backup-domain reset
+clears LSECSSD.
 
 ## Crumb
 
@@ -23,22 +32,26 @@ collapses, which is a cold boot anyway. SRAM is the wrong home: with the
 `SRAM_RST` option bit at 0, a system reset erases SRAM1 and SRAM2 (RM0461,
 FLASH_OPTR bit 25). The 80 bytes hold a magic word, a checksum, the flight
 mode, the reset reason, each task's last phase and heartbeat age, the burn
-attempt count and a boot counter.
+attempt count and a boot counter. No tamper event may erase them:
+TAMP_CR1 resets to 0xFFFF0000, every internal tamper enabled, and an
+internal tamper erases the backup registers by default (RM0461 31.6.1),
+so `board::after_init` turns every tamper off once Embassy has the
+clocks (its clock setup may reset the backup domain, and the TAMP with
+it). Over SWD the backup registers read as zeros until the boot sets
+RTCAPBEN.
 
 ## Watchdog
 
 The IWDG counts the LSI through a prescaler of at most /256 into a 12-bit
 reload: 30.8 to 35.5 s over the LSI's 29.5 to 34 kHz (DS13105 table 58),
-so the monitor plans against 30.8 s. The option bytes start it in
-hardware at reset (`IWDG_SW = 0`), with a timeout near half a second until
-`board::early` stretches it. RM0461 describes no early-warning interrupt
+so the monitor plans against 30.8 s. `board::early` starts it within
+microseconds of the reset (`IWDG_SW` stays 1: Option bytes, below).
+RM0461 describes no early-warning interrupt
 for this IWDG, and LPTIM1, the only LPTIM that runs in Stop2, is Embassy's
 time driver, so the warning stage is the RTC wakeup timer on the 1 Hz
 ck_spre clock (EXTI direct line 20), re-armed with every feed and firing
 27 ck_spre ticks later. The RTC runs on the LSI, the IWDG's own clock, so
-the warning keeps its 16 % lead whatever the LSI's frequency, and a dead
-LSE (which stops LPTIM1 and with it every Embassy timer) cannot stop the
-stage that notices. The re-arm waits up to 10 ms for WUTWF (about 4 ms
+the warning keeps its 16 % lead whatever the LSI's frequency. The re-arm waits up to 10 ms for WUTWF (about 4 ms
 with the reset prescalers, RM0461 30.3.9) and reads the timer back; the
 boot stops the previous boot's countdown, which runs through a reset. It writes the crumb from the heartbeats and resets the board
 itself. It cannot run while interrupts are masked; the IWDG reset still
@@ -79,8 +92,11 @@ factory Wio-E5 reads 0x3FFF_F0BB: RDP level 1.
 
 Every wait the firmware writes is bounded. A few inside `embassy-stm32`
 are not: the LSI ready and DBP waits in the clock setup, the ADC's
-end-of-conversion in `blocking_read`, and the DMA completion behind an
-SPI or UART transfer. Each is a wait on the chip itself rather than on
+end-of-conversion in `blocking_read`, the DMA completion behind an SPI or
+UART transfer, and the LPTIM1 time driver's wait for CMPOK, inside a
+critical section, which only a stopped LPTIM clock can make endless (the
+LSI cannot stop: Low-speed clock, above). The I2C driver's own waits are
+bounded by its config timeout ([sensors.md](sensors.md#i2c-bus)). Each is a wait on the chip itself rather than on
 an outside part, and each sits inside a task with a heartbeat, so a hang
 there is a stall the monitor names, or a warning-stage reset if it holds
 the executor.

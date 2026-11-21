@@ -6,23 +6,20 @@
 //!
 //! 1. The burn gate (PA15) is driven high, FET off. The 100k pull-up holds
 //!    it off through the reset; from here the pin does.
-//! 2. The IWDG, which the option bytes start in hardware at reset with a
-//!    timeout of about half a second, gets its long timeout.
+//! 2. The IWDG starts, with its long timeout: `IWDG_SW` stays 1, a
+//!    software-started watchdog (`boyant_proto::optbytes`).
 //! 3. The reset flags are read and cleared.
 //! 4. The crumb is read from the backup registers: Embassy's clock setup
 //!    resets the backup domain when the RTC clock it is given differs from
 //!    the one running, and that would erase it.
-//! 5. The LSE is started and given three seconds. Embassy waits for it
-//!    without a bound, so a crystal that never starts would hang the boot;
-//!    here a dead crystal is a logged fault and the LSI takes over. A
-//!    crystal the clock security system saw fail (LSECSSD, kept through
-//!    every reset but a power-on), or one running when the watchdog's
-//!    warning stage last reset the board - the stop of Embassy's time that
-//!    a dead LSE causes - is not trusted again: the LSI takes over.
 //!
-//! The RTC, which runs the warning stage, is clocked from the LSI like the
-//! IWDG, and only LPTIM1 (Embassy's time) from the LSE: a crystal that
-//! stops can freeze Embassy's timers but not the stage that notices.
+//! Every low-speed clock is the LSI: the IWDG's, the RTC's (the warning
+//! stage) and LPTIM1's (Embassy's time). The LSE stays off. On a crystal
+//! that stops, LPTIM1 stops, and Embassy's `set_alarm` then spins on
+//! CMPOK inside a critical section: interrupts masked, the warning stage
+//! silenced, and only the IWDG ends it, with a stale crumb. The LSI cannot
+//! stop while the IWDG runs, and its 29.5 to 34 kHz (DS13105 table 58) is
+//! close enough for every wait in this firmware.
 
 use boyant_proto::crumb::{Crumb, WORDS};
 use boyant_proto::reset::{csr, Cause};
@@ -35,20 +32,8 @@ pub struct Early {
     pub cause: Cause,
     pub csr: u32,
     pub crumb: Option<Crumb>,
-    pub lse: bool,
-    /// The LSE was distrusted: seen failing by the CSS, or running when
-    /// the warning stage reset the board.
-    pub lse_distrusted: bool,
     pub optr: u32,
 }
-
-/// Busy-wait cycles at the reset clock (4 MHz MSI): one millisecond.
-const MS_AT_4MHZ: u32 = 4_000;
-
-/// How long the LSE gets to start: DS13105's LSE oscillator
-/// characteristics give tSU(LSE) as 2 s typical, with no maximum, so half
-/// as long again.
-const LSE_START_MS: u32 = 3_000;
 
 pub fn early() -> Early {
     // 1. Burn gate off: GPIOA clock on, PA15 output high, push-pull.
@@ -72,90 +57,43 @@ pub fn early() -> Early {
     crate::watchdog::disarm_early();
     let crumb = crate::crumb::read();
 
-    // 5. The LSE, bounded, unless it is distrusted.
-    let warned = crumb.is_some_and(|c| c.reason == boyant_proto::crumb::Reason::Warning);
-    let css_failed = pac::RCC.bdcr().read().lsecssd();
-    let lse_distrusted = warned || css_failed;
-    let lse = if lse_distrusted {
-        pac::RCC.bdcr().modify(|w| w.set_lseon(false));
-        false
-    } else {
-        start_lse()
-    };
-
     Early {
         cause,
         csr: csr_value,
         crumb,
-        lse,
-        lse_distrusted,
         optr: pac::FLASH.optr().read().0,
     }
 }
 
-/// Turn on the LSE's clock security system once Embassy has the clocks:
-/// RM0461 section 6.2.11 wants the LSE and the LSI ready and the RTC clock
-/// selected first. A failure sets LSECSSD, which the next boot reads.
-pub fn enable_lse_css(e: &Early) {
-    if e.lse {
-        pac::RCC.bdcr().modify(|w| w.set_lsecsson(true));
-    }
-}
-
-fn start_lse() -> bool {
-    let bdcr = pac::RCC.bdcr();
-    if bdcr.read().lserdy() {
-        return true;
-    }
-    bdcr.modify(|w| {
-        w.set_lsedrv(pac::rcc::vals::Lsedrv::MEDIUM_HIGH);
-        w.set_lseon(true);
-    });
-    for ms in 0..LSE_START_MS {
-        if bdcr.read().lserdy() {
-            return true;
-        }
-        if ms % 500 == 0 {
-            crate::watchdog::feed();
-        }
-        cortex_m::asm::delay(MS_AT_4MHZ);
-    }
-    // Leave it off: a half-started oscillator draws current and gives no
-    // clock.
-    bdcr.modify(|w| w.set_lseon(false));
-    false
+/// After Embassy's clock setup, which may have reset the backup domain and
+/// the TAMP with it: no tamper event may erase the backup registers that
+/// hold the crumb. TAMP_CR1 resets to 0xFFFF0000, every internal tamper
+/// enabled, and an internal tamper erases the backup registers unless its
+/// ITAMPxNOER bit says otherwise (RM0461 31.6.1 and 31.6.2). All go off,
+/// and any pending tamper flag is cleared.
+pub fn after_init() {
+    pac::TAMP.cr1().write_value(pac::tamp::regs::Cr1(0));
+    pac::TAMP.scr().write_value(pac::tamp::regs::Scr(0xFFFF_FFFF));
 }
 
 /// Embassy's configuration: MSI at 48 MHz for the core; HSI16 for the UART
 /// kernel clocks (started here explicitly: the earlier Wio-E5 firmware hung
 /// on a UART whose HSI16 kernel clock was selected but never turned on);
-/// the LSE, or the LSI without it, for LPTIM1, which is Embassy's time
-/// driver and the only timer that runs in Stop2; the LSI for the RTC.
-pub fn config(e: &Early) -> embassy_stm32::Config {
+/// the LSI for the RTC and for LPTIM1, which is Embassy's time driver and
+/// the only timer that runs in Stop2.
+pub fn config() -> embassy_stm32::Config {
     let mut c = embassy_stm32::Config::default();
     c.rcc.msi = Some(MSIRange::RANGE48M);
     c.rcc.sys = Sysclk::MSI;
     c.rcc.hsi = true;
-    // The RTC on the LSI always; the LSE, when trusted, for LPTIM1 only.
-    let mut ls = LsConfig::default_lsi();
-    if e.lse {
-        let mut with_lse = LsConfig::default_lse();
-        if let Some(lse) = with_lse.lse.as_mut() {
-            lse.peripherals_clocked = true;
-        }
-        ls.lse = with_lse.lse;
-    }
-    c.rcc.ls = ls;
-    c.rcc.mux.lptim1sel = if e.lse {
-        rcc::mux::Lptimsel::LSE
-    } else {
-        rcc::mux::Lptimsel::LSI
-    };
+    c.rcc.ls = LsConfig::default_lsi();
+    c.rcc.mux.lptim1sel = rcc::mux::Lptimsel::LSI;
     c.rcc.mux.usart2sel = rcc::mux::Usart2sel::HSI;
     c.rcc.mux.lpuart1sel = rcc::mux::Lpuart1sel::HSI;
     c.rcc.mux.i2c1sel = rcc::mux::I2c1sel::HSI;
     c.rcc.mux.adcsel = rcc::mux::Adcsel::HSI;
-    // Debug in Stop2 costs about 1 mA; the flight build turns it off.
+    // Debug in Stop costs about 1 mA; the flight build turns it off. The
+    // bench build also never enters Stop (main holds a wake guard).
     c.enable_debug_during_sleep = cfg!(feature = "debug-sleep");
     c
 }
