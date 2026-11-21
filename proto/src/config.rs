@@ -310,6 +310,8 @@ keys! {
         "Hops a frame this board originates may take.";
     60 mesh_repeat: bool = true, 0, 1,
         "Repeat other nodes' frames that still have hops left.";
+    61 lora_public: bool = false, 0, 1,
+        "LoRa sync word: false is the private 0x1424 point-to-point networks use, true the public 0x3444 of LoRaWAN. Every node in the mesh must match.";
     // -- the cutdown
     70 ceiling_m: u32 = 0, 0, 60_000,
         "Fire the cutdown above this GNSS altitude, m. 0 is off.";

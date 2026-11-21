@@ -131,11 +131,13 @@ dependencies = [
 name = "boyant-firmware"
 version = "0.1.0"
 dependencies = [
+ "aes",
  "boyant-cc1200",
  "boyant-proto",
  "boyant-sensors",
  "cortex-m",
  "cortex-m-rt",
+ "critical-section",
  "defmt 1.2.0",
  "defmt-rtt",
  "embassy-executor",
@@ -146,6 +148,7 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "heapless 0.9.4",
+ "lora-phy",
  "static_cell",
 ]
 
@@ -860,6 +863,25 @@ dependencies = [
  "scoped-tls",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "lora-modulation"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2c96c4a41a1f1ad04de765306e1829c7007a37898fe4033204fa82cf2e055624"
+
+[[package]]
+name = "lora-phy"
+version = "3.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61471c3b2909789e3332083577f6cf6c41a4fcf37674ef15156bcbb20504ac65"
+dependencies = [
+ "defmt 0.3.101",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "lora-modulation",
+ "num-traits",
 ]
 
 [[package]]

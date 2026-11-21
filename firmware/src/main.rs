@@ -1,24 +1,203 @@
-//! First light: being written.
+//! Firmware for the cc1200-balloon-v1 board's Wio-E5 (STM32WLE5JC).
+//!
+//! The boot, in order: the burn gate off, the IWDG's long timeout, the reset
+//! cause and the crumb read before anything can disturb them, a bounded LSE
+//! start (`board::early`); Embassy's clocks; this boot's crumb written
+//! before any task exists; the event log's head, the config and the
+//! cutdown key from flash; the boot written to the log; then the tasks.
+//! Every task beats a heartbeat the monitor checks (`monitor`).
 
 #![no_std]
 #![no_main]
 
+mod battery;
+mod board;
+mod crumb;
+mod cutdown;
+mod downlink;
+mod flash;
+mod gnss;
+mod log;
+mod mesh;
+mod monitor;
+mod panic;
+mod scheduler;
+mod sensors;
+mod shared;
+mod status;
+mod store;
+mod watchdog;
+
+use boyant_proto::crumb::{Crumb, Reason, FLAG_BURNING};
+use boyant_proto::evlog::{Event, Kind};
+use boyant_proto::health::{Fault, Health, Readings};
+use boyant_proto::mode::Mode;
+use boyant_proto::optbytes;
+use boyant_proto::power::Shed;
+use boyant_proto::requests::Requests;
+use boyant_proto::supervise::{Phase, Task};
+use boyant_proto::token::Token;
 use defmt_rtt as _;
 use embassy_executor::Spawner;
-use embassy_stm32::gpio::{Level, Output, Speed};
-use embassy_time::Timer;
+use embassy_stm32::exti::ExtiInput;
+use embassy_stm32::gpio::{Level, Output, Pull, Speed};
+use embassy_stm32::spi::Spi;
+use embassy_stm32::{adc, bind_interrupts, dma, exti, i2c, interrupt, peripherals, usart};
+
+bind_interrupts!(struct Irqs {
+    I2C1_EV => i2c::EventInterruptHandler<peripherals::I2C1>;
+    I2C1_ER => i2c::ErrorInterruptHandler<peripherals::I2C1>;
+    USART2 => usart::InterruptHandler<peripherals::USART2>;
+    EXTI0 => exti::InterruptHandler<interrupt::typelevel::EXTI0>;
+    EXTI15_10 => exti::InterruptHandler<interrupt::typelevel::EXTI15_10>;
+    DMA1_CHANNEL1 => dma::InterruptHandler<peripherals::DMA1_CH1>;
+    DMA1_CHANNEL2 => dma::InterruptHandler<peripherals::DMA1_CH2>;
+    DMA1_CHANNEL3 => dma::InterruptHandler<peripherals::DMA1_CH3>;
+    DMA1_CHANNEL4 => dma::InterruptHandler<peripherals::DMA1_CH4>;
+    DMA1_CHANNEL5 => dma::InterruptHandler<peripherals::DMA1_CH5>;
+    DMA1_CHANNEL6 => dma::InterruptHandler<peripherals::DMA1_CH6>;
+    DMA1_CHANNEL7 => dma::InterruptHandler<peripherals::DMA1_CH7>;
+    DMA2_CHANNEL1 => dma::InterruptHandler<peripherals::DMA2_CH1>;
+});
 
 #[embassy_executor::main(executor = "embassy_stm32::executor::Executor", entry = "cortex_m_rt::entry")]
-async fn main(_spawner: Spawner) {
-    let p = embassy_stm32::init(embassy_stm32::Config::default());
-    let mut led = Output::new(p.PA9, Level::Low, Speed::Low);
-    loop {
-        led.toggle();
-        Timer::after_millis(500).await;
-    }
-}
+async fn main(spawner: Spawner) {
+    let early = board::early();
+    let p = embassy_stm32::init(board::config(&early));
+    monitor::start();
 
-#[panic_handler]
-fn panic(_info: &core::panic::PanicInfo) -> ! {
-    cortex_m::peripheral::SCB::sys_reset()
+    // This boot's crumb, before any task exists: the mode carried over a
+    // reset, or ground after a cold boot or a crumb that does not read.
+    let previous = early.crumb;
+    let mode = previous
+        .and_then(|c| Mode::from_wire(c.mode))
+        .unwrap_or(Mode::Ground);
+    let burn_attempts = previous.map_or(0, |c| c.burn_attempts);
+    let boots = previous.map_or(1, |c| c.boots.wrapping_add(1));
+    crumb::init(Crumb {
+        boots,
+        mode: mode.as_wire(),
+        reason: Reason::Snapshot,
+        burn_attempts,
+        ..Crumb::default()
+    });
+    defmt::info!(
+        "boot {}: cause {}, csr {=u32:#010x}, crumb {}, mode {}, lse {}",
+        boots,
+        early.cause,
+        board::csr_flags(early.csr),
+        previous.map(|c| c.reason),
+        mode,
+        early.lse
+    );
+
+    // The flash: the log's head, the config, the key.
+    monitor::beat(Task::Scheduler, Phase::Persist);
+    let mut ring = log::LogRing::locate();
+    let (cfg, cfg_seq, problems) = store::load_config();
+    let key = store::load_key();
+    shared::init(shared::State {
+        cfg,
+        last_counter: key.map_or(0, |k| k.counter),
+        key,
+        mode,
+        shed: Shed::None,
+        health: Health::default(),
+        readings: Readings::default(),
+        fix: None,
+        sats: shared::SatList::default(),
+        requests: Requests::new(),
+        token: Token::Closed,
+        boots,
+        boot: ring.boot(),
+        burn_attempts,
+        mesh_tx: 0,
+    });
+
+    // What the boot found goes into the log first.
+    let crumb_word = previous.map_or(0xFF, |c| c.reason as u32);
+    let boot_event = Event::new(
+        Kind::Boot,
+        early.cause.as_wire().into(),
+        [crumb_word, boots, u32::from(mode.as_wire()), early.csr],
+    )
+    .with_text(early.cause.as_str());
+    let _ = ring.append(boot_event, 0);
+    if let Some(c) = previous {
+        match c.reason {
+            Reason::Panic => {
+                let e = Event::new(Kind::Panic, 0, [c.panic_line, 0, 0, 0]).with_text(c.panic_file());
+                let _ = ring.append(e, c.uptime_s);
+            }
+            Reason::Warning => {
+                let e = Event::new(Kind::Warning, u16::from(c.task), [u32::from(c.phase), u32::from(c.detail), 0, 0]);
+                let _ = ring.append(e, c.uptime_s);
+            }
+            _ => {}
+        }
+        if c.flags & FLAG_BURNING != 0 {
+            let e = Event::new(
+                Kind::Cutdown,
+                boyant_proto::cutdown::Event::Interrupted as u16,
+                [u32::from(c.burn_attempts), 0, 0, 0],
+            );
+            let _ = ring.append(e, c.uptime_s);
+        }
+    }
+    if let Some(seq) = cfg_seq {
+        let _ = ring.append(Event::new(Kind::Config, 0, [seq, u32::from(problems.count), 0, 0]), 0);
+    }
+    let drift = optbytes::drift(early.optr);
+    if drift != 0 {
+        let _ = ring.append(Event::new(Kind::OptionBytes, 0, [early.optr, optbytes::EXPECTED, drift, 0]), 0);
+        shared::with(|s| s.health.count(Fault::OptionBytes));
+        defmt::warn!("option bytes {=u32:#010x}, expected {=u32:#010x}", early.optr, optbytes::EXPECTED);
+    }
+    if !early.lse {
+        shared::fault(Fault::Lse);
+    }
+
+    // The console.
+    let mut lp_cfg = usart::Config::default();
+    lp_cfg.baudrate = 115_200;
+    if let Ok(tx) = usart::UartTx::new_blocking(p.LPUART1, p.PC1, lp_cfg) {
+        status::init(tx).await;
+    }
+    status::line(format_args!("boyant boot {} cause {} mode {}", boots, early.cause.as_str(), mode.as_str())).await;
+
+    // The battery.
+    let adc = adc::Adc::new(p.ADC1);
+    let vrefint = adc.enable_vrefint();
+    battery::init(battery::Parts {
+        adc,
+        vrefint,
+        vsense: p.PB13,
+    })
+    .await;
+
+    // The sensors: I2C1 on PB6/PB7 at 100 kHz, the AS3935 interrupt on PA0.
+    let mut i2c_cfg = i2c::Config::default();
+    i2c_cfg.frequency = embassy_stm32::time::Hertz(100_000);
+    let i2c = i2c::I2c::new(p.I2C1, p.PB6, p.PB7, p.DMA1_CH5, p.DMA1_CH6, Irqs, i2c_cfg);
+    let as3935_irq = ExtiInput::new(p.PA0, p.EXTI0, Pull::None, Irqs);
+
+    // The mesh radio.
+    let subghz = Spi::new_subghz(p.SUBGHZSPI, p.DMA1_CH3, p.DMA1_CH4, Irqs);
+    let iv = mesh::WioIv {
+        rf_rx: Output::new(p.PA4, Level::Low, Speed::Low),
+        rf_tx: Output::new(p.PA5, Level::Low, Speed::Low),
+    };
+
+    // The status LED: one blink at boot.
+    let mut led = Output::new(p.PA9, Level::High, Speed::Low);
+    embassy_time::Timer::after_millis(100).await;
+    led.set_low();
+
+    spawner.spawn(monitor::monitor(ring).unwrap());
+    spawner.spawn(cutdown::cutdown_task().unwrap());
+    spawner.spawn(sensors::sensors_task(sensors::BoundedI2c::new(i2c), as3935_irq).unwrap());
+    spawner.spawn(mesh::mesh_task(subghz, iv).unwrap());
+    spawner.spawn(gnss::gnss_task().unwrap());
+    spawner.spawn(downlink::downlink_task().unwrap());
+    spawner.spawn(scheduler::scheduler(mode, burn_attempts).unwrap());
 }

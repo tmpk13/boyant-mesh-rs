@@ -161,6 +161,10 @@ mesh_lifetime = 3
 # Repeat other nodes' frames that still have hops left.
 mesh_repeat = true
 
+# LoRa sync word: false is the private 0x1424 point-to-point networks use,
+# true the public 0x3444 of LoRaWAN. Every node in the mesh must match.
+lora_public = false
+
 # Fire the cutdown above this GNSS altitude, m. 0 is off.
 # Range 0 to 60000.
 ceiling_m = 0
