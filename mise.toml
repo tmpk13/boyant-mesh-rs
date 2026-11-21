@@ -1,0 +1,17 @@
+[tasks.fetch-altos]
+description = "Clone AltOS 1.9.22 (the CC1200 reference, GPL, never committed) into ref/altos-1.9.22 over git:// and check its commit"
+run = """
+set -e
+want=217e34113b480fa29628431bc3af58c59b57ae6e
+dir=ref/altos-1.9.22
+if [ ! -d "$dir/.git" ]; then
+    mkdir -p ref
+    git -c advice.detachedHead=false clone -q --depth 1 --branch 1.9.22 git://git.gag.com/fw/altos "$dir"
+fi
+have=$(git -C "$dir" rev-parse HEAD)
+if [ "$have" != "$want" ]; then
+    echo "$dir is at $have, expected $want; delete it and fetch again" >&2
+    exit 1
+fi
+echo "$dir at $want"
+"""
