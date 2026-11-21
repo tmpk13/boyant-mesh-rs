@@ -95,6 +95,9 @@ pub async fn scheduler(start_mode: Mode, burn_attempts: u8) {
                 }
                 Timer::after_millis(50).await;
             }
+            // A result left over from a job the scheduler gave up on must
+            // not answer this one.
+            shared::GNSS_DONE.reset();
             shared::GNSS_JOB.signal(plan.gnss);
             let bound = match plan.gnss {
                 Gnss::Fix { timeout_s } => u32::from(timeout_s) * 1_000 + JOB_SLACK_MS,
@@ -111,6 +114,7 @@ pub async fn scheduler(start_mode: Mode, burn_attempts: u8) {
 
         // 2. The sensors.
         if plan.bme688 || plan.scd40 || plan.bmv080 {
+            shared::SENSOR_DONE.reset();
             shared::SENSOR_JOB.signal(SensorJob {
                 bme688: plan.bme688,
                 scd40: plan.scd40,
@@ -193,6 +197,7 @@ pub async fn scheduler(start_mode: Mode, burn_attempts: u8) {
 
         // 5. The downlink and its command window; the RDF tone.
         if plan.downlink != schedule::Downlink::None || plan.listen_ms != 0 || plan.rdf {
+            shared::DOWNLINK_DONE.reset();
             shared::DOWNLINK_JOB.signal(DownlinkJob {
                 downlink: plan.downlink,
                 listen_ms: plan.listen_ms,
@@ -206,6 +211,7 @@ pub async fn scheduler(start_mode: Mode, burn_attempts: u8) {
 
         // 6. The mesh slot.
         if plan.mesh {
+            shared::MESH_DONE.reset();
             shared::MESH_JOB.signal(cfg.mesh_listen_ms);
             let bound = u32::from(cfg.mesh_listen_ms) + 10_000 + JOB_SLACK_MS;
             if job_done(&shared::MESH_DONE, bound).await.is_none() {
@@ -259,6 +265,7 @@ async fn run_decision(d: Decision, cut: &mut Cutdown, policy: &Policy) {
             crate::log::post(Event::new(LogKind::Cutdown, e as u16, [u32::from(cut.attempts()), 0, 0, 0]));
         }
         Decision::Burn { ms, .. } => {
+            shared::BURN_DONE.reset();
             shared::BURN_JOB.signal(d);
             if job_done(&shared::BURN_DONE, u32::from(ms) + JOB_SLACK_MS).await.is_none() {
                 // The gate is the one output that must not stay on.
