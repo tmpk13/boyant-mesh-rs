@@ -1,7 +1,8 @@
 # Architecture
 
-Planned, not built: this is the shape [PLAN.md](PLAN.md) builds toward. The
-board's nets, pins and power are in the hardware repo's
+Built and tested on the host; not yet run on the board (the bench steps
+are in [PLAN.md](PLAN.md)). The board's nets, pins and power are in the
+hardware repo's
 [ARCHITECTURE.md](https://github.com/tmpk13/cc1200-balloon/blob/main/ARCHITECTURE.md);
 this file covers what the firmware does with them.
 
@@ -11,48 +12,60 @@ this file covers what the firmware does with them.
 flowchart TD
     firmware["firmware/<br/>Embassy binary, STM32WLE5JC"] --> proto["proto/<br/>policy and formats, no_std"]
     firmware --> cc1200["cc1200/<br/>CC1200 driver, no_std"]
-    firmware --> nmt["nano-mesh-telemetry<br/>mesh packets"]
-    tools["tools/<br/>host: log, crumb, config, telemetry"] --> proto
-    proto -.->|dev-dependency| explore["midair-explore<br/>from telemetry-in-midair-rs, pinned"]
+    firmware --> sensors["sensors/<br/>SCD40, BME688, AS3935, BMV080 probe"]
+    firmware --> loraphy["lora-phy<br/>SX126x in the STM32WL"]
+    cc1200 --> proto
+    proto --> nmt["nano-mesh-telemetry<br/>embedded-nano-mesh"]
+    tools["tools/<br/>host: log, crumb, config, key, telemetry"] --> proto
+    proto -.->|dev-dependency| explore["explore/<br/>midair-explore, copied"]
+    cc1200 -.->|dev-dependency| explore
     cc1200 -.->|ported from| altos["AltOS 1.9.22<br/>ref/, fetched"]
 ```
 
-`proto/` and `cc1200/` build for the host as well as the target; every
-decision the firmware makes is a value there, so `cargo test` and the
-exhaustive models cover it without hardware.
+`proto/`, `cc1200/` and `sensors/` build for the host as well as the
+target; every decision the firmware makes is a value there, so `cargo test`
+and the exhaustive models cover it without hardware. The drivers are
+tested against fake chips and buses.
 
 ## Tasks
 
 ```mermaid
 flowchart LR
     subgraph tasks["Embassy tasks"]
-        S["scheduler<br/>mode, schedule, radio token"]
+        S["scheduler<br/>mode, schedule, cutdown rules"]
         D["downlink<br/>CC1200"]
         M["mesh<br/>SubGHz LoRa"]
         G["gnss"]
         X["sensors"]
-        C["cutdown"]
+        C["cutdown<br/>burn gate"]
     end
+    ST["shared state<br/>config, fix, readings, health, token"]
     R["Requests<br/>one slot per kind"]
     W["monitor<br/>heartbeats, IWDG feed, log writer"]
-    G -->|fix, time| S
-    X -->|readings| S
-    S -->|transmit grant| D
-    S -->|transmit grant| M
-    D -->|commands| R
-    M -->|commands| R
+    S -->|job, bounded wait| G
+    S -->|job| X
+    S -->|job| D
+    S -->|job| M
+    S -->|burn decision| C
+    G -->|fix| ST
+    X -->|readings| ST
+    D -->|signed command| R
+    M -->|signed command| R
     R --> S
-    R --> C
-    tasks -.->|beat with phase| W
+    tasks -.->|beat with deadline| W
     W --> IWDG["IWDG"]
     W --> LOG["log ring in flash"]
     W --> CRUMB["crumb in TAMP"]
+    RTC["RTC wakeup<br/>warning stage"] --> CRUMB
 ```
 
-The scheduler holds the only radio token, so the CC1200 and the LoRa radio
-never transmit at once. Commands land in `Requests`, one slot per kind, so a
-burst cannot overflow it. Only the monitor writes flash; a task that logs an
-event queues it.
+The scheduler runs each wake as jobs for the other tasks and waits for each
+with a bound. The radio token, in the shared state, lets one radio transmit
+at a time and none while the GNSS acquires. Commands are checked (CMAC,
+counter) where they are received and land in `Requests`, one slot per kind,
+so a burst cannot overflow it; the scheduler stores the counter before it
+acts. Only the monitor writes the log; a task that logs an event queues
+it. The config and key stores are written by the scheduler.
 
 A stall, from the last good beat to the reset:
 
@@ -99,11 +112,13 @@ sequenceDiagram
 
 | Timer | Use |
 |-|-|
+| LPTIM1 | Embassy's time driver: the only timer that runs in Stop2 ([NOTES.md](NOTES.md#embassy)) |
+| RTC wakeup | the watchdog's warning stage ([NOTES.md](NOTES.md#watchdog)) |
 | TIM1 | PPS capture on CH3 |
-| TIM2 | counts the AS3935's LCO on ETR to tune its antenna |
-| LPTIM1 | the watchdog's warning stage |
-| RTC | wake from Stop2; the calendar, set from GNSS |
-| TIM16 | Embassy's time driver while awake, unless its low-power mode takes the RTC |
+| TIM2 | counts the AS3935's LCO on ETR (PA0, AF14) to tune its antenna |
+
+DMA (through the DMAMUX): SPI1 on DMA1 channels 1 and 2, SUBGHZSPI on 3
+and 4, I2C1 on 5 and 6, USART2 on channel 7 and DMA2 channel 1.
 
 ## Flash
 
@@ -135,6 +150,7 @@ stateDiagram-v2
     flight --> descent: falling
     descent --> flight: climbing
     descent --> landed: still and low
+    flight --> landed: still and low
     landed --> ground: command
 ```
 

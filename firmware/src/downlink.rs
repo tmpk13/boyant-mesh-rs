@@ -162,24 +162,32 @@ async fn bring_up(radio: &mut Radio1) -> bool {
 
 /// A CW carrier for the frequency calibration (`mise run cw`): measure it
 /// on a spectrum analyzer, then set `cc1200_cal` (AltOS's method,
-/// `ao_cc1200.c:541-558`).
+/// `ao_cc1200.c:541-558`). A bare carrier carries no callsign, so it stops
+/// after nine minutes, inside the ten minutes between identifications the
+/// amateur rules allow (47 CFR 97.119); reset the board to run it again.
 #[cfg(feature = "cw-test")]
-async fn cw_forever(radio: &mut Radio1) -> ! {
+async fn cw_then_idle(radio: &mut Radio1) -> ! {
+    let callsign = shared::with(|s| s.cfg.callsign);
+    if callsign.is_empty() {
+        defmt::warn!("cw test: no callsign, not transmitting");
+    } else {
+        for _ in 0..9 {
+            beat_wait(Task::Downlink, Phase::Transmit, 60_000);
+            if let Err(e) = radio.cw_test(55_000).await {
+                count(&e);
+            }
+        }
+        defmt::info!("cw test: done");
+    }
     loop {
-        beat_wait(Task::Downlink, Phase::Transmit, 60_000);
-        let callsign = shared::with(|s| s.cfg.callsign);
-        if callsign.is_empty() {
-            defmt::warn!("cw test: no callsign, not transmitting");
-            embassy_time::Timer::after_secs(10).await;
-            continue;
-        }
-        if let Err(e) = radio.cw_test(50_000).await {
-            count(&e);
-        }
+        beat_wait(Task::Downlink, Phase::Wait, 24 * 3_600_000);
+        DOWNLINK_JOB.wait().await;
+        DOWNLINK_DONE.signal(());
     }
 }
 
 #[embassy_executor::task]
+#[cfg_attr(feature = "cw-test", allow(unreachable_code))]
 pub async fn downlink_task(spi: Bus, rst: Output<'static>, irq: Irq) {
     let mut cfg = shared::with(|s| radio_config(&s.cfg));
     if cfg.freq_word().is_none() {
@@ -199,7 +207,7 @@ pub async fn downlink_task(spi: Bus, rst: Output<'static>, irq: Irq) {
     };
     let mut up = bring_up(&mut radio).await;
     #[cfg(feature = "cw-test")]
-    cw_forever(&mut radio).await;
+    cw_then_idle(&mut radio).await;
 
     loop {
         beat_wait(Task::Downlink, Phase::Wait, 24 * 3_600_000);
