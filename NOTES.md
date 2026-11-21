@@ -292,7 +292,10 @@ another name. The counter is written to flash before a command is acted
 on; a command whose counter cannot be stored is dropped. The CMAC runs on
 RustCrypto's software AES, the code the host tests check against RFC 4493,
 rather than the STM32WLE5's AES peripheral, whose key and word order only
-the bench could confirm.
+the bench could confirm. `boyant sign` (`mise run sign`) builds the frames
+on the ground. There is no acknowledgment packet: the configuration packet
+carries the last accepted counter in its flight-log-size field, which a
+TeleGPS does not use and AltosUI shows.
 
 ## BME688 compensation
 
@@ -318,8 +321,38 @@ the data sheet documents no chip id, so an acknowledge is the probe) and
 does not read it. The hardware repo's `notes/sensors.md` says the BMV080
 is on SPI; the schematic has it on I2C.
 
-## gps-proto
+## GNSS
+
+The AT6558R speaks NMEA and CASIC binary at 9600 baud, the rate AT6558R
+modules ship at (Quectel L76K, Ai-Thinker GP-02; its own data sheet,
+section 5.3, gives only the 256000 maximum and auto-baud).
+
+- **Epoch.** The receiver prints GGA, GLL, GSA, GSV, RMC, VTG, ZDA, then
+  the antenna TXT, so an epoch closes at RMC; it counts only if its GGA and
+  RMC carry the same time.
+- **Configuration.** The binary route (CASIC protocol V4.2.0.3: CFG-MSG,
+  CFG-RATE, CFG-NAVX) is acknowledged and can be read back; the `$PCAS`
+  text commands are neither, and `$PCAS11` (dynamic model) appears only in
+  protocol V6.3.2. The plan sets GGA, GSA, RMC and the antenna message
+  every epoch and GSV every fifth (about 330 bytes a second against 960 at
+  9600 baud), a 1 s rate, and CFG-NAVX dynamic model 5, "airborne below
+  1 g", then reads the model back. Unverified: that this receiver honors
+  model 5 and keeps a fix above 18 km (hardware has acknowledged CFG-NAVX
+  only with model 3; phase 3 tests it with a GNSS simulator).
+- **The checksum.** CASIC V3.6 section 2.2 prints the checksum with class
+  and id swapped; V4.2.0.3 and V6.3.2, Quectel's worked frames and two
+  real AT6558R captures all agree on `(id << 24) + (class << 16) + len`
+  plus the payload's little-endian words.
+- **Satellite numbers.** AltOS forwards whatever number its receiver driver
+  had, so `proto::gnss` maps NMEA PRNs to u-blox's single-byte svId (u-blox
+  M8 receiver description, appendix A), in which no two systems collide,
+  extending BeiDou 38 to 63 to 164 to 189 (real captures show BeiDou 38;
+  the table stops at 37).
+- **Test data.** `proto/tests/data/gnss/` holds three synthesized logs and
+  two excerpts of gpsd's AT6558R captures (BSD-2-clause, their header
+  kept); `generate.py` recomputes every expected fix independently in
+  exact fractions.
 
 telemetry-in-midair-rs's `gps-proto` crate was the plan's first choice for
-NMEA. It stores altitude as `i16` decimeters (3276.7 m at most) and keeps
-no date, and it has no commits to pin, so `proto::gnss` replaces it.
+NMEA. It stores altitude as `i16` decimeters (3276.7 m at most), keeps no
+date, and has no commits to pin, so `proto::gnss` replaces it.

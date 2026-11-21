@@ -88,6 +88,16 @@ description = "Decode AltOS telemetry captured from a TeleDongle or TeleBT (the 
 usage = 'arg "<file>" help="A capture holding TELEM lines"'
 run = 'cargo run -q -p boyant-tools -- telem "${usage_file}"'
 
+[tasks.sign]
+description = "Sign a command for the balloon: prints the frame for a mesh node or a CC1200 transmitter to send (boyant sign help)"
+usage = '''
+arg "<keyfile>" help="The cutdown key, 32 hex digits"
+arg "<serial>" help="The board's AltOS serial"
+arg "<counter>" help="Above the last counter the board accepted (AltosUI shows it as the flight log size)"
+arg "<command>" var=#true help="ping, arm, fire, disarm, reset, mode <wire>, set <key> <value>"
+'''
+run = 'cargo run -q -p boyant-tools -- sign "${usage_keyfile}" "${usage_serial}" "${usage_counter}" ${usage_command}'
+
 [tasks.fetch-altos]
 description = "Clone AltOS 1.9.22 (the CC1200 reference the driver is ported from) into ref/altos-1.9.22 over git:// and check its commit"
 run = """

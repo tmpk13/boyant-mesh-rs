@@ -61,8 +61,8 @@ fn radio_config(cfg: &boyant_proto::config::Config) -> RadioConfig {
 /// The packets a full downlink sends, built from the shared state.
 fn packets(which: Downlink) -> heapless::Vec<altos::Packet, 4> {
     let mut out = heapless::Vec::new();
-    let (cfg, fix, sats, readings, mode, shed, health_counts, wake_s) = shared::with(|s| {
-        (s.cfg, s.fix, s.sats, s.readings, s.mode, s.shed, s.health, u32::from(s.cfg.wake_flight_s))
+    let (cfg, fix, sats, readings, mode, shed, health_counts, wake_s, last_counter) = shared::with(|s| {
+        (s.cfg, s.fix, s.sats, s.readings, s.mode, s.shed, s.health, u32::from(s.cfg.wake_flight_s), s.last_counter)
     });
     let header = Header {
         serial: cfg.serial,
@@ -108,13 +108,17 @@ fn packets(which: Downlink) -> heapless::Vec<altos::Packet, 4> {
             .encode(),
         );
     }
-    let conf = Configuration::telegps(
+    let mut conf = Configuration::telegps(
         header,
         cfg.flight,
         u32::from(readings.battery_mv.unwrap_or(0)),
         cfg.callsign.bytes(),
         VERSION,
     );
+    // A TeleGPS has no flight log size to report; the field carries the
+    // last accepted command counter instead, which AltosUI shows, so the
+    // ground knows a command arrived and which counter comes next.
+    conf.flight_log_max = (last_counter & 0xFFFF) as u16;
     let _ = out.push(conf.encode());
     if which == Downlink::Full {
         let data = health::companion_channels(&readings, mode.as_wire(), shed as u8, &health_counts);

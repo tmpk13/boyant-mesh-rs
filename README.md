@@ -2,12 +2,20 @@
 
 Rust firmware for the [cc1200-balloon-v1](https://github.com/tmpk13/cc1200-balloon)
 high-altitude balloon board: a Seeed Wio-E5 (STM32WLE5) driving a CC1200
-434 MHz telemetry downlink, an AT6558R GNSS receiver, four air sensors and a
-burn-wire cutdown, and joining a LoRa mesh. Nothing is built yet:
-[PLAN.md](PLAN.md) is the plan.
+434 MHz AltOS telemetry downlink, an AT6558R GNSS receiver, four air
+sensors and a burn-wire cutdown, and joining an embedded-nano-mesh LoRa
+network. Built and tested on the host; not yet run on a board
+([PLAN.md](PLAN.md) has the bench steps).
 
-- `mise run fetch-altos`: clone AltOS 1.9.22, the CC1200 reference, into `ref/` (gitignored)
+- `mise run test`: every host test, the state-space models and the flight replays
+- `mise run lint`: clippy on the host crates and on the firmware for its target
+- `mise run build`, `mise run size`: build the firmware and check it fits
+- `mise run run`: flash it over SWD and stream its log (ask before the first flash of a factory module)
+- `mise run log`, `mise run crumb`: read what the board wrote about itself
+- `mise run config-write`, `mise run key-write <file>`: write `config.toml` or the cutdown key to the board
+- `mise run telem <file>`: decode a ground station's capture
 
 `mise tasks` lists the rest. Components: [ARCHITECTURE.md](ARCHITECTURE.md).
-Decisions: [NOTES.md](NOTES.md). License: GPL-2.0-or-later, for the AltOS
-port ([NOTES.md](NOTES.md#license)).
+Decisions: [NOTES.md](NOTES.md). Before a flight: [docs/CHECKLIST.md](docs/CHECKLIST.md).
+Open questions: [QUESTIONS.md](QUESTIONS.md). License: GPL-2.0-or-later,
+for the AltOS port ([NOTES.md](NOTES.md#license)).

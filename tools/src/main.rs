@@ -17,6 +17,7 @@ use boyant_proto::optbytes;
 use boyant_proto::reset::Cause;
 use boyant_proto::supervise::{Phase, Task};
 
+mod sign;
 mod telem;
 
 const USAGE: &str = "\
@@ -34,6 +35,10 @@ usage: boyant <command> [args]
   budget [<toml>]                     the energy model's mAh per day for each mode
   size <elf>                          flash and RAM use of a firmware image
   telem <capture>                     decode the TELEM lines a TeleDongle or TeleBT printed
+  sign <keyfile> <serial> <counter> <command> [arg] [value]
+                                      a signed command frame, in hex, for a mesh node or a
+                                      CC1200 transmitter to send; commands: ping, arm, fire,
+                                      disarm, reset, mode <wire>, set <key> <value>
 
 A dump is either probe-rs read's text output (hex words) or raw bytes.";
 
@@ -60,6 +65,7 @@ fn main() -> ExitCode {
         Some("budget") => cmd_budget(arg(1)),
         Some("size") => arg(1).ok_or("size needs an ELF file".into()).and_then(cmd_size),
         Some("telem") => arg(1).ok_or("telem needs a capture file".into()).and_then(telem::run),
+        Some("sign") => sign::run(&args[1..]),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

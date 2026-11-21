@@ -114,6 +114,16 @@ as SLEEP.
 
 Each phase ends on its exit test, and the next starts after it.
 
+**Status, 2026-11-20.** Every phase's software is written and tested on
+the host: `mise run test` (391 tests, the state-space models of
+supervision, the flash stores, modes and the token, the cutdown, the
+CC1200 driver and the GNSS configurator, and the flight replays), and the
+firmware builds for the board (`mise run size`: 173 KB of 216 KB). No
+phase's exit test has run: each needs the board, a probe, and for phases
+2 and 8 a ground station. The audits are in `docs/`
+([RADIO-AUDIT.md](docs/RADIO-AUDIT.md), [SYSTEM-AUDIT.md](docs/SYSTEM-AUDIT.md));
+the flight checklist is [docs/CHECKLIST.md](docs/CHECKLIST.md).
+
 | # | Phase | Exit test |
 |-|-|-|
 | 0 | Workspace and first light | blink, defmt over RTT, a status line on `DBG_TX`, the reset cause and the option bytes printed at boot |

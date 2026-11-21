@@ -12,3 +12,4 @@ path = "src/main.rs"
 
 [dependencies]
 boyant-proto.workspace = true
+aes = "0.8"
