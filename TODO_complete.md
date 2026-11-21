@@ -11,3 +11,6 @@
 - Phase 7: embedded-nano-mesh over LoRa behind a transport trait, the three-node repeat test, the mesh task.
 - Phase 8: host tools for the log, the crumb, config and key images, size, budget and telemetry captures.
 - Phase 9: radio audit, system audit, flight checklist (software side).
+- Ground role for the mesh (`--features ground`) with an SWD uplink mailbox; `boyant sign` for commands.
+- System audit (docs/SYSTEM-AUDIT.md): both critical, all six high and the medium and low findings fixed or documented.
+- Bench preparation: the board read over the Picoprobe (RDP level 1, factory firmware intact); unlock, option-byte and fault-test tasks.
