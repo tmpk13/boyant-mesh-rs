@@ -41,16 +41,21 @@ pub const RDP_LEVEL0: u32 = 0xAA;
 pub const BOR_LEVEL: u32 = 1;
 
 /// The expected FLASH_OPTR. From the reset value 0x3FFF_F0AA:
-/// - IWDG_SW = 0: the watchdog starts in hardware at reset, so nothing
-///   between the reset and the firmware's own start can hang unwatched;
 /// - nSWBOOT0 = 0 with nBOOT0 = 1: always boot from flash, whatever the
 ///   BOOT0 pin does;
 /// - BOR_LEV = 1;
-/// - and kept from the reset value: nRST_STOP/STDBY/SHDW = 1 (no reset on
-///   entering low power), IWDG_STOP = 1 and IWDG_STDBY = 1 (the watchdog
-///   counts through Stop: a wake that never comes still resets), RDP 0xAA.
-pub const EXPECTED: u32 = (0x3FFF_F0AA & !bits::IWDG_SW & !bits::NSWBOOT0 & !bits::BOR_LEV_MASK)
-    | BOR_LEVEL << bits::BOR_LEV_SHIFT;
+/// - and kept from the reset value: IWDG_SW = 1, nRST_STOP/STDBY/SHDW = 1
+///   (no reset on entering low power), IWDG_STOP = 1 and IWDG_STDBY = 1
+///   (the watchdog counts through Stop: a wake that never comes still
+///   resets), RDP 0xAA.
+///
+/// IWDG_SW stays 1, a software-started watchdog. At 0 the IWDG starts at
+/// every reset with a 512 ms timeout, and an SWD flash loader runs from RAM
+/// for seconds without feeding it, so every reflash would be cut short.
+/// The firmware starts the IWDG within microseconds of the reset anyway
+/// (`watchdog::configure_early`), which leaves only the runtime's own
+/// startup unwatched.
+pub const EXPECTED: u32 = (0x3FFF_F0AA & !bits::NSWBOOT0 & !bits::BOR_LEV_MASK) | BOR_LEVEL << bits::BOR_LEV_SHIFT;
 
 /// The bits the check compares: everything this firmware depends on.
 /// SRAM2 parity and SRAM_RST are left out (the crumb is not in SRAM).
@@ -75,17 +80,34 @@ pub const fn drift(optr: u32) -> u32 {
 
 /// STM32CubeProgrammer's option-byte arguments for the expected set.
 pub const PROGRAMMER_ARGS: &str =
-    "-ob RDP=0xAA BOR_LEV=1 nRST_STOP=1 nRST_STDBY=1 nRST_SHDW=1 IWDG_SW=0 IWDG_STOP=1 IWDG_STDBY=1 nBOOT1=1 nSWBOOT0=0 nBOOT0=1 BOOT_LOCK=0";
+    "-ob RDP=0xAA BOR_LEV=1 nRST_STOP=1 nRST_STDBY=1 nRST_SHDW=1 IWDG_SW=1 IWDG_STOP=1 IWDG_STDBY=1 nBOOT1=1 nSWBOOT0=0 nBOOT0=1 BOOT_LOCK=0";
+
+/// The bits OpenOCD's `stm32l4x option_write 0 0x20 <value> <mask>` changes
+/// from the factory state to reach [`EXPECTED`] (a CMSIS-DAP probe cannot
+/// run STM32CubeProgrammer): nSWBOOT0 and BOR_LEV.
+pub const OPENOCD_MASK: u32 = bits::NSWBOOT0 | bits::BOR_LEV_MASK;
+pub const OPENOCD_VALUE: u32 = EXPECTED & OPENOCD_MASK;
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn the_expected_value_is_the_reset_value_with_three_changes() {
-        assert_eq!(EXPECTED, 0x3BFE_F2AA);
+    fn the_expected_value_is_the_reset_value_with_two_changes() {
+        assert_eq!(EXPECTED, 0x3BFF_F2AA);
         assert_eq!(drift(EXPECTED), 0);
-        assert_eq!(drift(0x3FFF_F0AA), bits::IWDG_SW | bits::NSWBOOT0 | bits::BOR_LEV_MASK & (1 << 9));
+        assert_eq!(drift(0x3FFF_F0AA), bits::NSWBOOT0 | bits::BOR_LEV_MASK & (1 << 9));
+        // The factory state Seeed ships: RDP level 1 as well.
+        assert_eq!(drift(0x3FFF_F0BB) & bits::RDP_MASK, 0xAA ^ 0xBB);
+    }
+
+    #[test]
+    fn the_openocd_write_reaches_the_expected_set() {
+        let from_unlocked_factory = 0x3FFF_F0AA;
+        let after = (from_unlocked_factory & !OPENOCD_MASK) | OPENOCD_VALUE;
+        assert_eq!(drift(after), 0);
+        assert_eq!(OPENOCD_MASK, 0x0400_0E00);
+        assert_eq!(OPENOCD_VALUE, 0x0000_0200);
     }
 
     #[test]
@@ -101,7 +123,7 @@ mod tests {
     #[test]
     fn the_programmer_arguments_say_what_expected_says() {
         let a = PROGRAMMER_ARGS;
-        assert!(a.contains("IWDG_SW=0") && a.contains("nSWBOOT0=0") && a.contains("BOR_LEV=1"));
+        assert!(a.contains("IWDG_SW=1") && a.contains("nSWBOOT0=0") && a.contains("BOR_LEV=1"));
         assert!(a.contains("RDP=0xAA"));
     }
 }

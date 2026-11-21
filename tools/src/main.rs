@@ -58,8 +58,13 @@ fn main() -> ExitCode {
             _ => Err("key-image needs <keyfile> <dump> <bin> <addr>".into()),
         },
         Some("optbytes") => {
-            println!("STM32_Programmer_CLI -c port=SWD mode=UR {}", optbytes::PROGRAMMER_ARGS);
             println!("expected FLASH_OPTR: {:#010x}", optbytes::EXPECTED);
+            println!("ST-LINK:   STM32_Programmer_CLI -c port=SWD mode=UR {}", optbytes::PROGRAMMER_ARGS);
+            println!(
+                "CMSIS-DAP: openocd -f interface/cmsis-dap.cfg -f target/stm32wlx.cfg -c \"init; reset halt; stm32l4x option_write 0 0x20 {:#010x} {:#010x}; stm32l4x option_load 0; shutdown\"",
+                optbytes::OPENOCD_VALUE,
+                optbytes::OPENOCD_MASK
+            );
             Ok(())
         }
         Some("budget") => cmd_budget(arg(1)),

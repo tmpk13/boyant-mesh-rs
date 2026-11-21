@@ -243,16 +243,20 @@ encrypted, so its content stays readable.
 
 ## Option bytes
 
-`boyant_proto::optbytes` holds the expected FLASH_OPTR, 0x3BFE_F2AA: the
-reset value with `IWDG_SW = 0` (the IWDG starts in hardware),
-`nSWBOOT0 = 0` with `nBOOT0 = 1` (boot from flash whatever the BOOT0 pin
-does) and `BOR_LEV = 1` (about 2.0 V falling, DS13105 table 33). BOR level
-1 is the CC1200's minimum supply; a higher level would reset the board on
-the sags of a burn or a cold transmit, and the GNSS, which stops near
-2.7 V, is optional. nRST_STOP stays 1: at 0 every Stop2 entry is a reset.
-The boot compares the bits that matter and logs drift; it does not write
-option bytes (a wrong RDP write can lock the part). `mise run optbytes`
-prints the STM32CubeProgrammer command.
+`boyant_proto::optbytes` holds the expected FLASH_OPTR, 0x3BFF_F2AA: the
+reset value with `nSWBOOT0 = 0` and `nBOOT0 = 1` (boot from flash whatever
+the BOOT0 pin does) and `BOR_LEV = 1` (about 2.0 V falling, DS13105 table
+33). BOR level 1 is the CC1200's minimum supply; a higher level would
+reset the board on the sags of a burn or a cold transmit, and the GNSS,
+which stops near 2.7 V, is optional. nRST_STOP stays 1: at 0 every Stop2
+entry is a reset. `IWDG_SW` stays 1, a software-started watchdog: at 0 the
+IWDG starts at every reset with a 512 ms timeout, and an SWD flash loader
+runs from RAM for seconds without feeding it, so every reflash would be
+cut short; the firmware starts the IWDG within microseconds of the reset
+anyway. The boot compares the bits that matter and logs drift; it does
+not write option bytes (a wrong RDP write can lock the part). `mise run
+optbytes` prints the STM32CubeProgrammer and the OpenOCD commands. A
+factory Wio-E5 reads 0x3FFF_F0BB: RDP level 1.
 
 ## Waits the firmware cannot bound
 
