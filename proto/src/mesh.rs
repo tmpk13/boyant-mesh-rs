@@ -192,10 +192,10 @@ impl NanoMesh {
     fn pump(&mut self, now_ms: u32) {
         let bound = self.pipe.pending_bytes() + 2;
         for _ in 0..bound {
-            if let Err(e) = self.node.update(&mut self.pipe, now_ms) {
-                if e.is_receive_queue_full || e.is_transit_queue_full {
-                    self.stats.queue_full = self.stats.queue_full.saturating_add(1);
-                }
+            if let Err(e) = self.node.update(&mut self.pipe, now_ms)
+                && (e.is_receive_queue_full || e.is_transit_queue_full)
+            {
+                self.stats.queue_full = self.stats.queue_full.saturating_add(1);
             }
             while let Some(p) = self.node.receive() {
                 self.stats.rx_useful = self.stats.rx_useful.saturating_add(1);
@@ -266,11 +266,11 @@ pub fn sensor_packets(r: &Readings, epoch: u32) -> [Option<TelemetryPacket>; 2] 
         let mut measurements = [empty; MAX_MEASUREMENTS];
         let mut count = 0;
         for &(kind, value) in items {
-            if let Some(value) = value {
-                if count < MAX_MEASUREMENTS {
-                    measurements[count] = Measurement { kind, value };
-                    count += 1;
-                }
+            if let Some(value) = value
+                && count < MAX_MEASUREMENTS
+            {
+                measurements[count] = Measurement { kind, value };
+                count += 1;
             }
         }
         (count > 0).then_some(TelemetryPacket::Sensor(SensorPacket {

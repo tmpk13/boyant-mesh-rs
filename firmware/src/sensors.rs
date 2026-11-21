@@ -221,22 +221,22 @@ pub async fn sensors_task(i2c: BoundedI2c, mut as3935_irq: ExtiInput<'static, As
     beat(Task::Sensors, Phase::Bmv080);
     {
         let mut dev = Dev;
-        if let Ok(p) = bmv080::probe(&mut dev).await {
-            if let Some(addr) = p.address() {
-                defmt::info!("bmv080 answers at {=u8:#x}; not read without the SDK", addr);
-            }
+        if let Ok(p) = bmv080::probe(&mut dev).await
+            && let Some(addr) = p.address()
+        {
+            defmt::info!("bmv080 answers at {=u8:#x}; not read without the SDK", addr);
         }
     }
 
     let mut scd = Scd40::new(Dev, Delay);
     beat(Task::Sensors, Phase::Scd40);
     let r = scd.init().await;
-    record(&mut health, Device::Scd40, r.as_ref().err().map(|e| boyant_sensors::bus::Classify::fault(e)), &policy);
+    record(&mut health, Device::Scd40, r.as_ref().err().map(boyant_sensors::bus::Classify::fault), &policy);
 
     let mut bme = Bme688::new(Dev, Delay, bme688::ADDRESS);
     beat(Task::Sensors, Phase::Bme688);
     let r = bme.init().await;
-    record(&mut health, Device::Bme688, r.as_ref().err().map(|e| boyant_sensors::bus::Classify::fault(e)), &policy);
+    record(&mut health, Device::Bme688, r.as_ref().err().map(boyant_sensors::bus::Classify::fault), &policy);
 
     let mut lightning = As3935::new(Dev, Delay);
     beat(Task::Sensors, Phase::As3935);

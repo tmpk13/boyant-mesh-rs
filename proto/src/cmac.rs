@@ -32,7 +32,7 @@ pub fn cmac<C: BlockCipher>(cipher: &mut C, msg: &[u8]) -> Result<[u8; 16], C::E
     let k2 = dbl(&k1);
 
     let blocks = msg.len().div_ceil(16).max(1);
-    let complete = !msg.is_empty() && msg.len() % 16 == 0;
+    let complete = !msg.is_empty() && msg.len().is_multiple_of(16);
     let mut x = [0u8; 16];
     for b in 0..blocks - 1 {
         for i in 0..16 {

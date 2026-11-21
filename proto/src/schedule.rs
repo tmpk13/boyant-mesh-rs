@@ -91,9 +91,9 @@ pub fn next_wake_s(cfg: &Config, cx: &Context) -> u32 {
 pub fn plan(cfg: &Config, cx: &Context) -> Plan {
     let calls_set = !cfg.callsign.is_empty();
     let mesh_on = cfg.mesh_enabled && cfg.mesh_address != 0;
-    let mesh_due = mesh_on && cx.wake % u32::from(cfg.mesh_every.max(1)) == 0;
+    let mesh_due = mesh_on && cx.wake.is_multiple_of(u32::from(cfg.mesh_every.max(1)));
     let scd40_due = |every: u32| {
-        every != 0 && cx.shed < Shed::Scd40 && cx.wake % every == 0
+        every != 0 && cx.shed < Shed::Scd40 && cx.wake.is_multiple_of(every)
     };
     let bmv080_due = cx.bmv080_present
         && cfg.bmv080_period_s != 0

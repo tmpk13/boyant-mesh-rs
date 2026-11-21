@@ -370,10 +370,11 @@ impl Machine for RingModel {
             if !present && !later_started {
                 return Err(format!("append {d} completed but is gone"));
             }
-            if let Some(&(newest_seq, newest_w)) = seqs.iter().max_by_key(|x| x.0) {
-                if newest_w < d && present {
-                    return Err(format!("append {newest_w} (seq {newest_seq}) reads as newer than {d}"));
-                }
+            if let Some(&(newest_seq, newest_w)) = seqs.iter().max_by_key(|x| x.0)
+                && newest_w < d
+                && present
+            {
+                return Err(format!("append {newest_w} (seq {newest_seq}) reads as newer than {d}"));
             }
         }
         Ok(())
@@ -387,7 +388,7 @@ fn the_log_ring_survives_a_cut_at_every_step_and_wraps() {
         .assert_ok(&m)
         .assert_some(|l| l.last_done == Some(APPENDS), "all appends complete on some path, past a wrap")
         .assert_some(
-            |l| l.slots.iter().any(|s| s.iter().any(|d| *d == Dw::Torn)) && l.last_done.is_some(),
+            |l| l.slots.iter().any(|s| s.contains(&Dw::Torn)) && l.last_done.is_some(),
             "a torn record next to good ones",
         )
         .assert_some(|l| l.head.boot >= 3, "two cuts and two boots on one path");

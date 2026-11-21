@@ -200,9 +200,8 @@ async fn slot(lora: &mut Radio2, node: &mut NanoMesh, listen_ms: u16) -> Result<
     let rx_params = lora.create_rx_packet_params(8, false, FRAME_LEN as u8, true, false, &mdl)?;
 
     // This board's packets: the sensors, then the node's statistics.
-    let (readings, epoch, boots, stats) =
-        shared::with(|s| (s.readings, s.fix.and_then(|f| f.unix_s).unwrap_or(0), s.boots, ()));
-    let _ = stats;
+    let (readings, epoch, boots) =
+        shared::with(|s| (s.readings, s.fix.and_then(|f| f.unix_s).unwrap_or(0), s.boots));
     for p in proto_mesh::sensor_packets(&readings, epoch).into_iter().flatten() {
         if let Some(bytes) = proto_mesh::encode(&p) {
             let _ = node.originate(&bytes, cfg.mesh_lifetime);

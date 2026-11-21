@@ -106,10 +106,11 @@ pub fn erase_page(page: u32) -> Result<(), FlashError> {
 /// double-word aligned and `data` a whole number of double words, each
 /// still erased.
 pub fn program(addr: u32, data: &[u8]) -> Result<(), FlashError> {
-    if addr % DOUBLE_WORD as u32 != 0 || data.len() % DOUBLE_WORD != 0 {
+    if !addr.is_multiple_of(DOUBLE_WORD as u32) || !data.len().is_multiple_of(DOUBLE_WORD) {
         return Err(FlashError::Alignment);
     }
-    for (i, dw) in data.chunks_exact(DOUBLE_WORD).enumerate() {
+    let (dws, _) = data.as_chunks::<DOUBLE_WORD>();
+    for (i, dw) in dws.iter().enumerate() {
         let a = addr + (i * DOUBLE_WORD) as u32;
         critical_section::with(|_| {
             unlock();

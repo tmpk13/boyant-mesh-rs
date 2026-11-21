@@ -207,7 +207,7 @@ macro_rules! keys {
                 match id {
                     $( $id => {
                         if let Value::Int(i) = v {
-                            if i < $min || i > $max {
+                            if !($min..=$max).contains(&i) {
                                 return Err(Refused::OutOfRange);
                             }
                         }
@@ -610,6 +610,38 @@ impl KeyRecord {
     }
 }
 
+/// Write `CONFIG.example.toml`: every key with its doc and default.
+pub fn write_example(out: &mut impl core::fmt::Write) -> core::fmt::Result {
+    writeln!(out, "# Generated from boyant_proto::config by `mise run config-example`.")?;
+    writeln!(out, "# Copy it to config.toml, edit the copy, and write it to a board with")?;
+    writeln!(out, "# `mise run config-write`. A key left out keeps its default.")?;
+    let d = Config::default();
+    for k in KEYS {
+        writeln!(out)?;
+        let mut doc = k.doc;
+        // Wrap the doc at about 76 columns on word boundaries.
+        while !doc.is_empty() {
+            let cut = if doc.len() <= 76 {
+                doc.len()
+            } else {
+                doc[..76].rfind(' ').unwrap_or(76)
+            };
+            writeln!(out, "# {}", &doc[..cut])?;
+            doc = doc[cut..].trim_start();
+        }
+        if k.kind != Kind::Callsign && k.kind != Kind::Bool {
+            writeln!(out, "# Range {} to {}.", k.min, k.max)?;
+        }
+        match d.get(k.id) {
+            Some(Value::Int(i)) => writeln!(out, "{} = {}", k.name, i)?,
+            Some(Value::Bool(b)) => writeln!(out, "{} = {}", k.name, b)?,
+            Some(Value::Text(c)) => writeln!(out, "{} = \"{}\"", k.name, c.as_str())?,
+            None => {}
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -632,11 +664,13 @@ mod tests {
 
     #[test]
     fn the_binary_form_round_trips_and_fits() {
-        let mut c = Config::default();
-        c.callsign = Callsign::new("kf7abc").expect("valid");
-        c.cc1200_cal = 5_700_000;
-        c.fence_lat_min_e7 = -123_456_789;
-        c.as3935_listen = true;
+        let c = Config {
+            callsign: Callsign::new("kf7abc").expect("valid"),
+            cc1200_cal: 5_700_000,
+            fence_lat_min_e7: -123_456_789,
+            as3935_listen: true,
+            ..Config::default()
+        };
         let mut buf = [0u8; BINARY_MAX];
         let n = c.encode(&mut buf);
         assert!(n <= BINARY_MAX);
@@ -734,36 +768,4 @@ mod tests {
             "CONFIG.example.toml is stale: run `mise run config-example`"
         );
     }
-}
-
-/// Write `CONFIG.example.toml`: every key with its doc and default.
-pub fn write_example(out: &mut impl core::fmt::Write) -> core::fmt::Result {
-    writeln!(out, "# Generated from boyant_proto::config by `mise run config-example`.")?;
-    writeln!(out, "# Copy it to config.toml, edit the copy, and write it to a board with")?;
-    writeln!(out, "# `mise run config-write`. A key left out keeps its default.")?;
-    let d = Config::default();
-    for k in KEYS {
-        writeln!(out)?;
-        let mut doc = k.doc;
-        // Wrap the doc at about 76 columns on word boundaries.
-        while !doc.is_empty() {
-            let cut = if doc.len() <= 76 {
-                doc.len()
-            } else {
-                doc[..76].rfind(' ').unwrap_or(76)
-            };
-            writeln!(out, "# {}", &doc[..cut])?;
-            doc = doc[cut..].trim_start();
-        }
-        if k.kind != Kind::Callsign && k.kind != Kind::Bool {
-            writeln!(out, "# Range {} to {}.", k.min, k.max)?;
-        }
-        match d.get(k.id) {
-            Some(Value::Int(i)) => writeln!(out, "{} = {}", k.name, i)?,
-            Some(Value::Bool(b)) => writeln!(out, "{} = {}", k.name, b)?,
-            Some(Value::Text(c)) => writeln!(out, "{} = \"{}\"", k.name, c.as_str())?,
-            None => {}
-        }
-    }
-    Ok(())
 }

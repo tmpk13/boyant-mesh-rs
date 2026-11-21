@@ -395,7 +395,7 @@ impl<M: Machine> Explored<M> {
     /// invariant against passing vacuously.
     pub fn assert_some(&self, pred: impl Fn(&M::State) -> bool, what: &str) -> &Self {
         assert!(
-            self.states.iter().any(|s| pred(s)),
+            self.states.iter().any(&pred),
             "no reachable state where {what}: the model never gets there, so nothing about it was checked"
         );
         self

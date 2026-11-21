@@ -18,8 +18,8 @@
 //!
 //! On a stall the monitor writes the crumb first (no lock, a few register
 //! writes), then queues the log record, then stops feeding the watchdog. If
-//! the monitor itself stops - a task that spins never yields the executor
-//! - the watchdog's warning stage writes the crumb from the heartbeats, and
+//! the monitor itself stops (a task that spins never yields the executor),
+//! the watchdog's warning stage writes the crumb from the heartbeats, and
 //! the watchdog resets the board. Everything here is pure: the firmware
 //! supplies the clock and the atomics the heartbeats live in.
 //!
@@ -552,9 +552,11 @@ mod tests {
     fn the_watchdog_outlasts_a_monitor_period_and_the_warning_comes_first() {
         // 1048576 LSI cycles at 34 kHz.
         assert_eq!(IWDG_TIMEOUT_MIN_MS, 30_840);
-        assert!(MONITOR_PERIOD_MS * 3 < WARNING_AFTER_MS);
-        assert!(WARNING_AFTER_MS < IWDG_TIMEOUT_MIN_MS);
     }
+
+    // The ordering the watchdog relies on, checked when the crate builds.
+    const _: () = assert!(MONITOR_PERIOD_MS * 3 < WARNING_AFTER_MS);
+    const _: () = assert!(WARNING_AFTER_MS < IWDG_TIMEOUT_MIN_MS);
 
     #[test]
     fn tasks_and_phases_round_trip_the_wire() {

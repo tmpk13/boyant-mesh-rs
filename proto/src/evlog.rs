@@ -44,8 +44,8 @@ pub const TEXT_MAX: usize = RECORD_LEN - HEADER_LEN - CRC_LEN;
 /// Marks a slot as a record ("EL"). Erased flash reads 0xFFFF there.
 pub const MAGIC: u16 = u16::from_le_bytes(*b"EL");
 
-const _: () = assert!(RECORD_LEN % DOUBLE_WORD == 0);
-const _: () = assert!(PAGE_LEN as usize % RECORD_LEN == 0);
+const _: () = assert!(RECORD_LEN.is_multiple_of(DOUBLE_WORD));
+const _: () = assert!((PAGE_LEN as usize).is_multiple_of(RECORD_LEN));
 
 /// What a record is about. The code and arguments of each kind are listed
 /// with it; `tools` prints them by these names.
@@ -322,7 +322,7 @@ impl Ring {
 
     /// Whether `slot` starts a page, which the writer erases before it.
     pub const fn starts_page(&self, slot: usize) -> bool {
-        slot % self.per_page == 0
+        slot.is_multiple_of(self.per_page)
     }
 
     const fn next(&self, slot: usize) -> usize {

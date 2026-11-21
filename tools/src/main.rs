@@ -285,7 +285,7 @@ fn cmd_budget(toml: Option<&str>) -> R {
     println!("{:<8} {:>10} {:>12}", "mode", "mAh/day", "days on cell");
     for m in Mode::ALL {
         let x10 = mah_x10(day_uc(&cfg, m, &mesh_phy(&cfg)));
-        let days = if x10 == 0 { 0 } else { CELL_USABLE_MAH * 10 / x10 };
+        let days = (CELL_USABLE_MAH * 10).checked_div(x10).unwrap_or(0);
         println!("{:<8} {:>10.1} {:>12}", m.as_str(), x10 as f64 / 10.0, days);
     }
     println!("(cell: {CELL_USABLE_MAH} mAh usable, assumed; boyant_proto::energy)");
