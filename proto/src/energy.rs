@@ -31,8 +31,21 @@ pub const BME688_UC: u64 = 2_600;
 /// One BMV080 duty cycle: up to 68 mA for 11.2 s.
 pub const BMV080_UC: u64 = 760_000;
 /// The CC1200 transmitting at +14 dBm: 46 mA, a quarter second for four
-/// packets with the wake and calibration around them.
+/// packets at 38400 baud with the wake and calibration around them.
 pub const CC1200_TX_UC_PER_PACKET: u64 = 46 * 250 / 4;
+
+/// The CC1200's charge per packet at a downlink rate (`cc1200_rate`: 0 is
+/// 38400 baud, 1 is 9600, 2 is 2400): the packet's 624 symbols on air
+/// (16.25, 65 or 260 ms; the cc1200 crate's `timing`) plus the 46 ms of wake
+/// and calibration the 38400-baud figure above leaves around each.
+pub const fn cc1200_tx_uc_per_packet(rate: u8) -> u64 {
+    let airtime_us: u64 = match rate {
+        0 => 16_250,
+        1 => 65_000,
+        _ => 260_000,
+    };
+    46 * (airtime_us + 46_250) / 1_000
+}
 /// The CC1200 receiving. Assumed: the data sheet's RX current near 23 mA
 /// at this rate; not in POWER_OPTIONS.md.
 pub const CC1200_RX_UA: u64 = 23_000;
@@ -87,7 +100,7 @@ pub fn wake_uc(cfg: &Config, p: &Plan, phy: &Phy) -> u64 {
         uc += BMV080_UC;
     }
     let packets = u64::from(p.downlink.packets());
-    uc += packets * CC1200_TX_UC_PER_PACKET;
+    uc += packets * cc1200_tx_uc_per_packet(cfg.cc1200_rate);
     if p.downlink != Downlink::None || p.listen_ms != 0 {
         uc += CC1200_RX_UA * u64::from(p.listen_ms) / 1_000;
     }
@@ -180,6 +193,13 @@ mod tests {
             mesh_address: 3,
             ..Config::default()
         }
+    }
+
+    #[test]
+    fn the_rate_aware_charge_matches_the_document_at_38400() {
+        assert_eq!(cc1200_tx_uc_per_packet(0), CC1200_TX_UC_PER_PACKET);
+        // 2400 baud: 306 ms a packet.
+        assert_eq!(cc1200_tx_uc_per_packet(2), 46 * 306_250 / 1_000);
     }
 
     #[test]
