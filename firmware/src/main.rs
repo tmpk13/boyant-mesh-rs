@@ -44,7 +44,7 @@ use embassy_stm32::gpio::{Level, Output, Pull, Speed};
 use embassy_stm32::spi::Spi;
 use embassy_stm32::{adc, bind_interrupts, dma, exti, i2c, interrupt, peripherals, usart};
 
-bind_interrupts!(struct Irqs {
+bind_interrupts!(pub struct Irqs {
     I2C1_EV => i2c::EventInterruptHandler<peripherals::I2C1>;
     I2C1_ER => i2c::ErrorInterruptHandler<peripherals::I2C1>;
     USART2 => usart::InterruptHandler<peripherals::USART2>;
@@ -194,6 +194,16 @@ async fn main(spawner: Spawner) {
     let radio_rst = Output::new(p.PB15, Level::High, Speed::Low);
     let gpio2 = downlink::Irq(ExtiInput::new(p.PB10, p.EXTI10, Pull::None, Irqs));
 
+    // The GNSS: USART2 on PA2/PA3, ON_OFF on PC0 (high: running).
+    let gnss_pins = gnss::Pins {
+        usart: p.USART2,
+        rx: p.PA3,
+        tx: p.PA2,
+        tx_dma: p.DMA1_CH7,
+        rx_dma: p.DMA2_CH1,
+        on_off: Output::new(p.PC0, Level::High, Speed::Low),
+    };
+
     // The mesh radio.
     let subghz = Spi::new_subghz(p.SUBGHZSPI, p.DMA1_CH3, p.DMA1_CH4, Irqs);
     let iv = mesh::WioIv {
@@ -210,7 +220,7 @@ async fn main(spawner: Spawner) {
     spawner.spawn(cutdown::cutdown_task().unwrap());
     spawner.spawn(sensors::sensors_task(sensors::BoundedI2c::new(i2c), as3935_irq).unwrap());
     spawner.spawn(mesh::mesh_task(subghz, iv).unwrap());
-    spawner.spawn(gnss::gnss_task().unwrap());
+    spawner.spawn(gnss::gnss_task(gnss_pins).unwrap());
     spawner.spawn(downlink::downlink_task(cc1200_spi, radio_rst, gpio2).unwrap());
     spawner.spawn(scheduler::scheduler(mode, burn_attempts).unwrap());
 }
