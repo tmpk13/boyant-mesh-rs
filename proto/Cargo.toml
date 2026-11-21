@@ -14,3 +14,5 @@ defmt = { workspace = true, optional = true }
 
 [dev-dependencies]
 midair-explore.workspace = true
+# RFC 4493's vectors need a reference AES on the host.
+aes = "0.8"
