@@ -224,15 +224,16 @@ pub async fn sensors_task(i2c: BoundedI2c, mut as3935_irq: ExtiInput<'static, As
 
     // Who answers on the bus, for the bench log: a single 0x00 byte, which
     // on these parts sets a register pointer or begins a command and
-    // changes nothing, to the AS3935's 0x03 and to 0x08 through 0x77 (0x04
-    // to 0x07 are the high-speed master codes, which nothing acknowledges).
+    // changes nothing, to 0x01 through 0x03 (the AS3935's three strap
+    // choices) and 0x08 through 0x77 (0x04 to 0x07 are the high-speed
+    // master codes, which nothing acknowledges).
     // A write, not a read: Embassy's DMA read of an address nobody
     // acknowledges ends only at the timeout, and an empty write never
     // reaches the bus. Each address beats; three timeouts in a row (a bus
     // that does not clock at all) end the scan.
     let mut answered: heapless::Vec<u8, 16> = heapless::Vec::new();
     let mut timeouts = 0u8;
-    for addr in core::iter::once(0x03u8).chain(0x08..=0x77) {
+    for addr in (0x01u8..=0x03).chain(0x08..=0x77) {
         beat(Task::Sensors, Phase::BusRecover);
         match Dev.write(addr, &[0x00]).await {
             Ok(()) => {

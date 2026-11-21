@@ -14,3 +14,4 @@
 - Ground role for the mesh (`--features ground`) with an SWD uplink mailbox; `boyant sign` for commands.
 - System audit (docs/SYSTEM-AUDIT.md): both critical, all six high and the medium and low findings fixed or documented.
 - Bench preparation: the board read over the Picoprobe (RDP level 1, factory firmware intact); unlock, option-byte and fault-test tasks.
+- First board bring-up: RDP lifted, option bytes set, firmware running on the LSI with its crumb kept, the boot hang traced to embassy-stm32 0.6.0's LPTIM driver and patched, bench tasks (`bench`, `attach`).

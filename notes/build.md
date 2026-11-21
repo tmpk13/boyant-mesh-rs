@@ -43,6 +43,30 @@ tables 41 and 42), small against the 271 uA floor; dropping the drivers
 between wakes would win it back. Unverified on the board: the sleep
 current; the bench reads it.
 
+## Patched embassy-stm32
+
+`vendor/embassy-stm32` is embassy-stm32 0.6.0 (MIT or Apache-2.0, its
+license texts beside it) with one file changed,
+`src/time_driver/lptim.rs`, each change marked `boyant patch`; the
+workspace takes it through `[patch.crates-io]`. On the bench the board hung
+at boot, on every boot of some builds and on none of others: sampled over
+SWD, the core sat inside the LPTIM1 interrupt at the driver's `while
+!cmpok {}` with LPTIM1 counting on the LSI. 0.6.0 never clears CMPOK, so
+that wait can pass on the previous write's flag and let a second CMP write
+follow before the first completes, which RM0461 26.4.11 calls
+unpredictable; the burst of timers as every task starts is where that
+happens, so it depends on timing alone. The patch does what embassy's main
+branch does (its `write_compare` and `on_interrupt`): clear CMPOK before
+each write, clear in the interrupt only the flags it read (0.6.0 also wrote
+the enable mask, which can drop an overflow and with it a counter cycle),
+and arm, or fire late, an alarm anywhere in the current cycle (0.6.0 armed
+only the first 0xc000 ticks, so an alarm in the last quarter came a cycle,
+2 s, late). With it, a build that hung on 3 boots of 3 ran clean on every
+boot tried. Drop the patch for the first embassy-stm32 release that has
+`write_compare`. Still as upstream: the driver writes LPTIM_IER while the
+timer runs, which RM0461 26.7.3 forbids; nothing on the bench traced back
+to it.
+
 ## Time base
 
 `embassy-time` runs at 32 000 ticks per second (`tick-hz-32_000`), and

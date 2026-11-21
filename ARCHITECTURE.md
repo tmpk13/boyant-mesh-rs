@@ -1,7 +1,7 @@
 # Architecture
 
-Built and tested on the host; not yet run on the board (the bench steps
-are in [PLAN.md](PLAN.md)). The board's nets, pins and power are in the
+Built and tested on the host, and running on the first board on the bench
+(the bench steps are in [PLAN.md](PLAN.md)). The board's nets, pins and power are in the
 hardware repo's
 [ARCHITECTURE.md](https://github.com/tmpk13/cc1200-balloon/blob/main/ARCHITECTURE.md);
 this file covers what the firmware does with them.
@@ -14,6 +14,7 @@ flowchart TD
     firmware --> cc1200["cc1200/<br/>CC1200 driver, no_std"]
     firmware --> sensors["sensors/<br/>SCD40, BME688, AS3935, BMV080 probe"]
     firmware --> loraphy["lora-phy<br/>SX126x in the STM32WL"]
+    firmware --> embassy["vendor/embassy-stm32<br/>0.6.0, LPTIM time driver patched"]
     cc1200 --> proto
     proto --> nmt["nano-mesh-telemetry<br/>embedded-nano-mesh"]
     tools["tools/<br/>host: log, crumb, config, key, telemetry"] --> proto

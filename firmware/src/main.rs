@@ -201,7 +201,9 @@ async fn main(spawner: Spawner) {
     // that long at most. A transaction is about 4 ms at most here.
     i2c_cfg.timeout = embassy_time::Duration::from_millis(50);
     let i2c = i2c::I2c::new(p.I2C1, p.PB6, p.PB7, p.DMA1_CH5, p.DMA1_CH6, Irqs, i2c_cfg);
-    let as3935_irq = ExtiInput::new(p.PA0, p.EXTI0, Pull::None, Irqs);
+    // The AS3935's IRQ is active high and idles low: pulled down, a sensor
+    // that is absent or unpowered raises no events from a floating pin.
+    let as3935_irq = ExtiInput::new(p.PA0, p.EXTI0, Pull::Down, Irqs);
 
     // The CC1200: SPI1 at 6 MHz (PB3 SCK, PB5 MOSI, PB4 MISO), chip
     // select PB14, RADIO_RST PB15 (high: running), GPIO2 on PB10.

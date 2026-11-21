@@ -46,9 +46,9 @@ Three `embassy-stm32` 0.6.0 behaviors shape the bus code
   NACK: the driver starts the transfer, then waits on the DMA alone, so it
   ends at the timeout. A write NACKs at once, so the boot's bus scan
   probes with a single 0x00 byte, which on these parts sets a register
-  pointer or begins a command and changes nothing. The scan covers 0x03
-  (the AS3935) and 0x08 to 0x77; 0x04 to 0x07 are the high-speed master
-  codes.
+  pointer or begins a command and changes nothing. The scan covers 0x01
+  to 0x03 (the AS3935's three strap choices) and 0x08 to 0x77; 0x04 to
+  0x07 are the high-speed master codes.
 - An empty write inside `transaction` never reaches the bus and returns
   Ok, so it cannot probe an address.
 - The wait for the START bit to clear runs inside a poll without
@@ -83,11 +83,19 @@ section 5.3, gives only the 256000 maximum and auto-baud).
   M8 receiver description, appendix A), in which no two systems collide,
   extending BeiDou 38 to 63 to 164 to 189 (real captures show BeiDou 38;
   the table stops at 37).
-- **Bench, 2026-11-20.** No NMEA at 9600, 115200, 38400, 57600, 19200,
-  4800 or 230400 baud: a stray byte every 10 s or so on PA3, with PC0
-  (`GNSS_ONOFF`) high. The I2C bus at the same time acknowledged no
-  address. Open: whether the receiver and the sensors are fitted and
-  powered on that board.
+- **Bench, 2026-11-20.** The first board has no receiver fitted, and of
+  the sensors only the AS3935; the probe powers it at 3.3 V. Its floating
+  PA3 gave a stray byte every 10 s or so and no NMEA at any of seven
+  rates, so the receive line now has a pull-up, PPS (PA10) and the
+  AS3935's IRQ (PA0) pull-downs: each idles at its level when its part is
+  absent, asleep or dead. The fitted AS3935 acknowledges nothing: no
+  address from 0x01 to 0x03, through the I2C peripheral or bit-banged
+  over SWD with the core halted, with SCL and SDA either way round (both
+  lines verified to move). The PCB has its SCL and SDA right (`U502` pads
+  11 and 13). Open, on the hardware side: its regulator is bypassed
+  (`EN_VREG` grounded, `VREG` on `+BATT`), the arrangement the hardware
+  repo's schematic review notes is meant for a regulated 2.5 V supply,
+  and here it sees 3.3 V; or its assembly.
 - **Test data.** `proto/tests/data/gnss/` holds three synthesized logs and
   two excerpts of gpsd's AT6558R captures (BSD-2-clause, their header
   kept); `generate.py` recomputes every expected fix independently in

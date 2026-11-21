@@ -24,7 +24,7 @@ use boyant_proto::gnss::{Fix, Satellites};
 use boyant_proto::health::Fault;
 use boyant_proto::schedule::Gnss;
 use boyant_proto::supervise::{Phase, Task};
-use embassy_stm32::gpio::Output;
+use embassy_stm32::gpio::{Output, Pull};
 use embassy_stm32::pac;
 use embassy_stm32::peripherals::{DMA1_CH7, DMA2_CH1, PA2, PA3, USART2};
 use embassy_stm32::usart::{self, Uart};
@@ -48,6 +48,11 @@ pub struct Pins {
 /// only the 256000 maximum and auto-baud).
 const RATES: [u32; 7] = [9_600, 115_200, 38_400, 57_600, 19_200, 4_800, 230_400];
 
+/// The receive line idles high; pulled up, a receiver that is asleep, off
+/// or absent leaves it idle instead of floating into framing errors and
+/// stray bytes. The pull (about 40k, DS13105) does not load a driven line.
+const RX_PULL: Pull = Pull::Up;
+
 /// What survives between sessions.
 struct State {
     baud: u32,
@@ -68,6 +73,8 @@ fn pps_setup() {
     pac::RCC.apb2enr().modify(|w| w.set_tim1en(true));
     pac::GPIOA.afr(1).modify(|w| w.set_afr(10 - 8, 1));
     pac::GPIOA.moder().modify(|w| w.set_moder(10, Moder::ALTERNATE));
+    // PPS idles low: pulled down, an absent receiver captures no edges.
+    pac::GPIOA.pupdr().modify(|w| w.set_pupdr(10, pac::gpio::vals::Pupdr::PULL_DOWN));
     let t = pac::TIM1;
     // CC3S = 01: IC3 on TI3 (RM0461, TIM1_CCMR2 bits 1:0).
     t.ccmr_input(1).modify(|w| w.0 = (w.0 & !0b11) | 0b01);
@@ -120,6 +127,7 @@ fn to_sats(s: &Satellites) -> SatList {
 async fn session(pins: &mut Pins, st: &mut State, until: Instant, want_fix: bool) -> bool {
     let mut cfg = usart::Config::default();
     cfg.baudrate = st.baud;
+    cfg.rx_pull = RX_PULL;
     let lines_before = st.splitter.stats().lines;
     let Ok(uart) = Uart::new(
         pins.usart.reborrow(),
@@ -261,6 +269,7 @@ async fn scan(pins: &mut Pins) -> Option<u32> {
         beat(Task::Gnss, Phase::GnssConfig);
         let mut cfg = usart::Config::default();
         cfg.baudrate = rate;
+        cfg.rx_pull = RX_PULL;
         let Ok(uart) = Uart::new(
             pins.usart.reborrow(),
             pins.rx.reborrow(),

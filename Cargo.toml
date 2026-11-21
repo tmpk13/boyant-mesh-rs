@@ -4,6 +4,8 @@ members = ["explore", "proto", "cc1200", "sensors", "tools", "firmware"]
 # The firmware builds only for thumbv7em-none-eabi (`mise run build`); a
 # bare `cargo test` or `cargo build` covers everything that runs on the host.
 default-members = ["explore", "proto", "cc1200", "sensors", "tools"]
+# A patched dependency, not a member (notes/build.md, Patched embassy-stm32).
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -38,3 +40,9 @@ incremental = false
 lto = "fat"
 opt-level = "s"
 overflow-checks = true
+
+# embassy-stm32 0.6.0 with its LPTIM time driver fixed as on embassy's main
+# branch (notes/build.md, Patched embassy-stm32). Drop it for the first
+# release that carries the fix.
+[patch.crates-io]
+embassy-stm32 = { path = "vendor/embassy-stm32" }

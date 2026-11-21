@@ -6,15 +6,17 @@ Every low-speed clock is the LSI: the IWDG's, the RTC's (the warning
 stage) and LPTIM1's (Embassy's time); the LSE stays off. The first design
 ran LPTIM1 from the LSE under its clock security system (CSS) and fell
 back to the LSI after a failure. On the bench (2026-11-20) the Wio-E5's
-crystal took more than 4 s to start after a backup-domain reset, then the
-CSS reported it failed (LSECSSD). LPTIM1 stopped with it, and Embassy's
-`set_alarm` (`time_driver/lptim.rs`) spins on CMPOK inside a critical
-section: sampled over SWD, the core sat there with interrupts masked, the
-warning stage could not fire, and the IWDG reset the board with only a
-stale snapshot in the crumb. A crystal that the cold stops in flight
-would do the same. The LSI cannot stop while the IWDG runs, and its 29.5
-to 34 kHz (DS13105 table 58) is close enough for every wait here
-([build.md](build.md#time-base)).
+crystal took more than 4 s to start after a backup-domain reset, and the
+CSS later reported it failed (LSECSSD). A stopped LPTIM1 clock does more
+than stop the timers: Embassy's `set_alarm` waits for CMPOK, the
+acknowledgement of a compare write, inside a critical section, and that
+acknowledgement needs the timer's clock, so the core would spin with
+interrupts masked, the warning stage silenced, until the IWDG reset the
+board with a stale crumb. (The spin the bench sampled there turned out to
+be Embassy's own CMPOK bug, on the LSI as well: [build.md](build.md#patched-embassy-stm32).)
+A crystal that the cold stops in flight would do it. The LSI cannot stop
+while the IWDG runs, and its 29.5 to 34 kHz (DS13105 table 58) is close
+enough for every wait here ([build.md](build.md#time-base)).
 
 Two traps of the LSE path, for anyone who brings it back: the CSS
 survives a system reset, and turning the LSE off while the CSS is on
@@ -94,8 +96,9 @@ Every wait the firmware writes is bounded. A few inside `embassy-stm32`
 are not: the LSI ready and DBP waits in the clock setup, the ADC's
 end-of-conversion in `blocking_read`, the DMA completion behind an SPI or
 UART transfer, and the LPTIM1 time driver's wait for CMPOK, inside a
-critical section, which only a stopped LPTIM clock can make endless (the
-LSI cannot stop: Low-speed clock, above). The I2C driver's own waits are
+critical section, which a stopped LPTIM clock would make endless (the LSI
+cannot stop: Low-speed clock, above) and which 0.6.0 as released could
+make endless on its own (patched: [build.md](build.md#patched-embassy-stm32)). The I2C driver's own waits are
 bounded by its config timeout ([sensors.md](sensors.md#i2c-bus)). Each is a wait on the chip itself rather than on
 an outside part, and each sits inside a task with a heartbeat, so a hang
 there is a stall the monitor names, or a warning-stage reset if it holds
