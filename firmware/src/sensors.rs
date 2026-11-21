@@ -37,7 +37,7 @@ use crate::shared::{self, SENSOR_DONE, SENSOR_JOB};
 static BMV080_PRESENT: AtomicBool = AtomicBool::new(false);
 
 /// Whether a BMV080 answered at boot. Without Bosch's SDK linked it is
-/// never read (NOTES.md, BMV080), so this stays false.
+/// never read (notes/sensors.md, BMV080), so this stays false.
 pub fn bmv080_present() -> bool {
     BMV080_PRESENT.load(Ordering::Relaxed)
 }

@@ -2,7 +2,7 @@
 //! `boyant_proto::gnss`).
 //!
 //! USART2 runs at 9600 baud, the rate AT6558R modules ship at (its data
-//! sheet gives none; NOTES.md, GNSS). Reception goes through a DMA ring
+//! sheet gives none; notes/sensors.md, GNSS). Reception goes through a DMA ring
 //! buffer created for each session and dropped after it: while it exists
 //! the UART holds the chip out of Stop2. `GNSS_ONOFF` (PC0) high runs the
 //! receiver; low puts it in its backup state, which keeps the ephemeris
@@ -12,7 +12,7 @@
 //! read back.
 //!
 //! PPS reaches PA10, TIM1_CH3 (AF1, DS13105 table 20); EXTI10 belongs to
-//! the CC1200 (NOTES.md, EXTI line 10). The input capture flag says
+//! the CC1200 (notes/radio.md, EXTI line 10). The input capture flag says
 //! whether a pulse arrived during the session.
 
 use boyant_proto::evlog::{Event, Kind as LogKind};

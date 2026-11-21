@@ -11,7 +11,7 @@ defmt = ["dep:defmt"]
 
 [dependencies]
 defmt = { workspace = true, optional = true }
-# The mesh (NOTES.md, Mesh): embedded-nano-mesh carried over LoRa, with the
+# The mesh (notes/radio.md, Mesh): embedded-nano-mesh carried over LoRa, with the
 # team's telemetry types. embedded-io 0.6 is the version embedded-nano-mesh
 # 3.2 bounds its serial traits on.
 embedded-nano-mesh = "3.2"

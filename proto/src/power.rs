@@ -4,7 +4,7 @@
 //! There is no regulator: the MCU, both radios and the sensors run straight
 //! off the cell, so the ADC's reference is the cell too and a reading of
 //! the battery divider is a ratio, not a voltage. The voltage comes from
-//! VREFINT instead (NOTES.md, "Battery voltage"): ST measures each part's
+//! VREFINT instead (notes/sensors.md, Battery voltage): ST measures each part's
 //! VREFINT at VDDA = 3.0 V and stores the 12-bit code at 0x1FFF_75AA
 //! (DS13105 section 3.16.2), so VDDA = 3.0 V * VREFINT_CAL / VREFINT_DATA.
 //!

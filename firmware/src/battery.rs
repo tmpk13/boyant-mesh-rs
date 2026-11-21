@@ -1,4 +1,4 @@
-//! The battery voltage, from VREFINT (NOTES.md, Battery voltage; the
+//! The battery voltage, from VREFINT (notes/sensors.md, Battery voltage; the
 //! arithmetic is `boyant_proto::power`).
 //!
 //! The module runs straight off the cell, so the ADC's reference is the cell

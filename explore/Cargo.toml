@@ -8,7 +8,7 @@ description = "Exhaustive state-space exploration: every reachable state of a mo
 
 # Copied from telemetry-in-midair-rs at 0769bfb (explore/, MIT, Copyright
 # (c) 2026 tmpk13); that commit is not on its public remote, so a git
-# dependency cannot reach it. NOTES.md, "The explorer", has the reason.
+# dependency cannot reach it. notes/build.md, The explorer, has the reason.
 # One line differs from the source: `any(&pred)` for clippy's
 # redundant_closure in assert_some.
 # Host only, and deliberately dependency-free.

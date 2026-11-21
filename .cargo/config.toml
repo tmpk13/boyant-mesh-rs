@@ -9,6 +9,6 @@ linker = "flip-link"
 DEFMT_LOG = "info"
 # embedded-nano-mesh drops a duplicate frame only within this many ms of the
 # first copy; its default of 1 s suits a serial radio, not LoRa, where a
-# multi-hop echo comes back seconds later (NOTES.md, Mesh). Read by the
+# multi-hop echo comes back seconds later (notes/radio.md, Mesh). Read by the
 # crate at compile time.
 ENM_RECEIVER_FILTER_DUPLICATE_IGNORE_PERIOD = "30000"

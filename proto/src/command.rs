@@ -4,7 +4,7 @@
 //! Every command is signed, not just the cutdown: the cutdown's rules are
 //! config keys, so an unsigned "set the ceiling to 1 m" would be a cutdown
 //! command by another name. Signed, not encrypted: on the 70 cm amateur
-//! band the content must stay readable (NOTES.md, "Callsign").
+//! band the content must stay readable (notes/radio.md, Callsign).
 //!
 //! ```text
 //! offset  size  field

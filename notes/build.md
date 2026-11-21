@@ -1,0 +1,90 @@
+# Build, toolchain and references
+
+## Fetching AltOS
+
+The CC1200 reference is AltOS, Altus Metrum's firmware, at tag 1.9.22
+(commit `217e34113b48`). The gitweb snapshot link
+(`https://git.gag.com/?p=fw/altos;a=snapshot;h=refs/tags/1.9.22;sf=tgz`)
+does not work from a script: git.gag.com answers 302 to
+`http://cursusmetrum.com:443/...`, plain HTTP on the TLS port, and that
+server returns 400. The smart-HTTP clone URL redirects the same way. The
+`git://` protocol works, so `mise run fetch-altos` shallow-clones the tag
+into `ref/altos-1.9.22` and fails if the checkout's HEAD is not that commit,
+since `git://` is unauthenticated. `ref/` is gitignored: the port cites AltOS
+by file and line, and the 125 MB tree is fetched, not vendored.
+
+## License
+
+The repo is GPL-2.0-or-later, AltOS's own license (the header of
+`src/drivers/ao_cc1200.c`), so that the CC1200 driver and the telemetry
+packets can be ports of AltOS's C rather than rewrites from TI's CC120x
+user's guide (SWRU346) and data sheet (SWRS123). A port is a derived work;
+the alternative kept the repo MIT at the cost of a driver written from the
+documents. Decided 2026-11-20: the license is fine. A ported file keeps
+AltOS's copyright line (Keith Packard, 2012) and cites the AltOS file and
+line each part comes from.
+
+## Embassy
+
+Embassy (`embassy-stm32` 0.6.0, `embassy-executor` 0.10, `embassy-time`
+0.5), not RTIC with `stm32wlxx-hal` as the earlier Wio-E5 firmware in
+telemetry-in-midair-rs used. `stm32wlxx-hal` 0.6 implements embedded-hal
+0.2 only and lacked the UART wake plumbing for Stop mode (that repo's
+`notes/build.md` and `notes/sleep.md`), and the reference itself moved to
+Embassy. `embassy-stm32` 0.6.0 has a low-power executor for the STM32WL
+(`embassy_stm32::executor`, `low_power.rs`) that enters Stop2 when no
+driver holds the clocks, with LPTIM1 as the time driver
+(`time-driver-lptim1`): LPTIM1 is the only timer that runs in Stop2
+(DS13105 section 3.23.3; LPTIM2 and LPTIM3 stop). In practice it reaches
+Stop1, not Stop2: embassy-stm32 0.6.0 counts every enabled I2C, SPI and
+ADC driver against Stop2 (`rcc/mod.rs`), and those are created at boot
+and kept. Stop1 is about 4.5 uA against Stop2's 1 uA at 25 C (DS13105
+tables 41 and 42), small against the 271 uA floor; dropping the drivers
+between wakes would win it back. Unverified on the board: the sleep
+current; the bench reads it.
+
+## Time base
+
+`embassy-time` runs at 32 000 ticks per second (`tick-hz-32_000`).
+Embassy's LPTIM1 time driver divides its clock by a power of two to the
+tick rate and panics at boot otherwise (`time_driver/lptim.rs`): with
+32 768 Hz ticks, a board whose LSE failed and fell back to the LSI
+(32 kHz) would panic on every boot. At 32 000 Hz the LSI is exact and the
+LSE runs embassy time 2.4 % fast: every wait and bound is 2.4 % short,
+inside every margin here. The RTC calendar and the UART baud rates do not
+depend on it.
+
+## The explorer
+
+`explore/` is telemetry-in-midair-rs's `midair-explore`, copied (MIT,
+same author) rather than taken as a git dependency as the plan first
+said: the commit the plan pinned (`f56aee3`) and the crate itself are not
+on that repo's public remote, so a git dependency cannot resolve. Its
+`Cargo.toml` names the source commit; switch back to a git dependency once
+the reference is pushed.
+
+## No FPU
+
+The STM32WLE5's Cortex-M4 has no FPU (DS13105 lists none), so the target is
+`thumbv7em-none-eabi`, soft float, as the earlier Wio-E5 crate used. Floating
+point works but costs flash and time, so formats in `proto/` use fixed point.
+Any binary library, the BMV080 SDK in particular, must come built for soft
+float.
+
+## No bootloader
+
+The board has no USB, and SWD comes out on the `J202` pads (`+BATT`, GND,
+SWDIO, SWCLK, NRST, `DBG_TX`). Updates go over SWD and v1 has no bootloader:
+the 256 KB hold the application, the config pages, the keys and the log.
+Updates over the air in flight are not a goal. If they become one, the
+layout changes to two slots and a swap bootloader (`embassy-boot`, or the
+one the earlier Wio-E5 firmware had in telemetry-in-midair-rs's history).
+
+## First SWD flash
+
+Seeed ships the Wio-E5 with its AT-command firmware under read protection
+(RDP level 1); read the option bytes before the first flash. Going from
+level 1 to level 0 mass-erases the flash, SRAM and backup registers (RM0461
+section 3.5.1): the AT firmware and its LoRaWAN keys are gone for good. Ask
+before doing it on a module whose firmware anyone wants to keep.
+STM32CubeProgrammer does it from the option-byte page (RDP = 0xAA).

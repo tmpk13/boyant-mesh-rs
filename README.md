@@ -18,4 +18,4 @@ network. Built and tested on the host; not yet run on a board
 `mise tasks` lists the rest. Components: [ARCHITECTURE.md](ARCHITECTURE.md).
 Decisions: [NOTES.md](NOTES.md). Before a flight: [docs/CHECKLIST.md](docs/CHECKLIST.md).
 Open questions: [QUESTIONS.md](QUESTIONS.md). License: GPL-2.0-or-later,
-for the AltOS port ([NOTES.md](NOTES.md#license)).
+for the AltOS port ([notes/build.md](notes/build.md#license)).

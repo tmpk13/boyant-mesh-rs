@@ -8,7 +8,7 @@ task that does it or checks it. The bench steps of [PLAN.md](../PLAN.md)
 
 1. **Read the option bytes before the first flash.** A factory Wio-E5 is
    at RDP level 1; going to level 0 erases Seeed's firmware and its
-   LoRaWAN keys for good ([NOTES.md](../NOTES.md#first-swd-flash)).
+   LoRaWAN keys for good ([notes/build.md](../notes/build.md#first-swd-flash)).
 2. **Set the option bytes** with the command `mise run optbytes` prints.
    The boot logs any drift from the expected set; `mise run log` shows it.
 3. **Flash** with `mise run run` and watch the defmt log: the boot line

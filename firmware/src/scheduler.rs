@@ -283,7 +283,7 @@ pub async fn scheduler(start_mode: Mode, burn_attempts: u8, fence_seen: bool) {
         shared::REQUEST.reset();
 
         // The divider's raw code beside VDDA: on the bench, it shows
-        // whether the ADC's reference is the cell (NOTES.md, Battery
+        // whether the ADC's reference is the cell (notes/sensors.md, Battery
         // voltage).
         let vsense = crate::battery::read_vsense_raw().await.unwrap_or(0);
         crate::status::line(format_args!(

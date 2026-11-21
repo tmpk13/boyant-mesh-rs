@@ -8,7 +8,7 @@ or in chat (`Q2 B`).
 Why it matters: the BMV080 is only readable through Bosch's binary SDK,
 whose license is proprietary: a GPL-2.0-or-later binary that links it
 cannot be given to anyone else. It also costs 57 kB of flash and 27 kB of
-RAM with its stack, about 42 % of the RAM ([NOTES.md](NOTES.md#bmv080)).
+RAM with its stack, about 42 % of the RAM ([notes/sensors.md](notes/sensors.md#bmv080)).
 - A. No (recommended): the firmware probes the BMV080 and reports it, and
   never reads it; the schedule's hourly BMV080 slot stays empty.
 - B. Yes, behind a cargo feature that is off by default, for builds that

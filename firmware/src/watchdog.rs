@@ -3,7 +3,7 @@
 //! The option bytes start the IWDG in hardware at reset (IWDG_SW = 0), so
 //! nothing between the reset and this firmware's own start runs unwatched;
 //! `configure_early` stretches its timeout to the longest the 12-bit reload
-//! allows (NOTES.md, Watchdog). Only the monitor feeds it, and only while
+//! allows (notes/reliability.md, Watchdog). Only the monitor feeds it, and only while
 //! every task is inside its bound.
 //!
 //! RM0461 gives this IWDG no early-warning interrupt, so the warning stage

@@ -1,0 +1,109 @@
+# Downlink, commands and the mesh
+
+## Downlink format
+
+The CC1200 speaks AltOS telemetry, so a TeleDongle or TeleBT with AltosUI
+tracks the balloon with its maps and logs, at the cost of AltOS's fixed
+32-byte layouts. The balloon is a TeleGPS to AltosUI: location (0x05),
+satellite (0x06) and configuration (0x04) packets, plus companion packets
+(0x07, twelve 16-bit channels) for the sensors and the board's health.
+Decided 2026-11-20 over a format of our own, which would have needed our
+own receiver and decoder.
+
+## Mesh
+
+The LoRa radio joins the embedded-nano-mesh network with
+[nano-mesh-telemetry](https://github.com/coffee-and-telesense/nano-mesh-telemetry)
+packets: the network the repo is named for. Decided 2026-11-20 over
+telemetry-in-midair-rs's leaf/repeater frames and over no mesh. No radio
+settings came with the decision, so the PHY is LoRa at 915 MHz with 500 kHz
+channels, as in telemetry-in-midair-rs. That repo dropped embedded-nano-mesh
+because it pads every payload to 32 bytes and its listen model assumes
+sub-millisecond packets (its commit `8c286b8`); the protocol therefore sits
+behind a transport trait, so those frames can replace it.
+
+## The token in continuous modes
+
+In ground and descent mode, and on any wake that confirms a mode change,
+the GNSS runs continuously: it is already tracking, and the token opens
+after a session of at most 3 s whether or not that session produced a
+fix. Holding the downlink until a fix would silence a board whose receiver
+has lost the sky. A transmission that held the token before an
+acquisition finishes first: the token is closing, and its release closes
+it.
+
+## EXTI line 10
+
+`RADIO_IRQ` (CC1200 GPIO2) is on PB10 and `GNSS_PPS` on PA10. An EXTI line
+serves one port at a time (`SYSCFG_EXTICRx` selects it, RM0461), so only one
+of the two can be a pin interrupt. The CC1200 keeps EXTI10: an end-of-packet
+edge must be able to wake the MCU from Stop2, which an EXTI line can and a
+general-purpose timer cannot. PPS goes to TIM1_CH3 input capture (PA10 AF1,
+DS13105 table 20), which timestamps the edge in hardware, better than an
+interrupt's latency would. In Embassy the conflict is a compile error rather
+than a runtime surprise: EXTI10 is one peripheral, and only one `ExtiInput`
+can own it. On a next board revision, moving one of the two to a pin with a
+free EXTI line would give PPS a wake source as well.
+
+## CC1200 sleep
+
+AltOS leaves the CC1200 in IDLE between packets; the power budget in the
+hardware repo assumes SLEEP. The driver strobes `SPWD` after every
+operation (it acts only from IDLE, SWRU346B section 9.2), wakes the chip by
+holding chip select low (9.3) while clocking `SNOP` until CHIP_RDYn, bit 7
+of the status byte, reads ready - at most 20 polls 100 us apart against a
+0.24 ms crystal start (SWRS123D 4.13); the SO pin belongs to SPI1 and
+cannot be watched as a GPIO. Every register AltOS writes is retained in
+SLEEP (SWRU346B 3.2.1, table 5: normal 0x00-0x2E, extended 0x00-0x39);
+the FIFOs are flushed (3.2.4). The driver reads every configured register
+back after each wake anyway and resets the chip on a mismatch. XOSC1's bit
+0 is a read-only crystal-stable flag, so the readback masks it (AltOS
+writes 0x03).
+
+## AltOS waits
+
+Two waits in AltOS's CC1200 driver have no bound. `ao_radio_idle` strobes
+`SIDLE` until the chip reports IDLE (`ao_cc1200.c:234-242`), and
+`ao_radio_run` waits for the end-of-packet interrupt with a timeout of 0,
+which sleeps until woken (`ao_cc1200.c:794`). A chip that stops answering
+hangs the radio task in either. Here SIDLE is strobed at most 10 times, and
+the end of a packet is awaited for 1.5 times its airtime plus 10 ms: 35,
+108 and 400 ms at 38400, 9600 and 2400 baud, for 624 symbols (32 preamble,
+16 sync, 576 of FEC-coded packet, `ao_fec_tx.c:66-81`). An expired bound
+pulses `RADIO_RST` (PB15) for 1 ms (no documented minimum), reconfigures,
+and returns an error the downlink counts. AltOS's driver has no reset line
+and relies on the `SRES` strobe (`ao_cc1200.c:678`).
+
+Three more departures from AltOS 1.9.22, each on purpose: its receive
+timeout stretch once a sync word is seen is dead code (the abort flag
+breaks the loop first, `ao_cc1200.c:765-767`, `:1031-1033`); the port does
+what it intends, one stretch while a packet is in progress. It re-reads
+`MARC_STATUS1` without a bound after an edge; the port reads it at most
+four times. Its RDF setup writes 12 into the 3-bit `MDMCFG2` field; the
+port sends the byte AltOS actually sends, 0x18. Location packets carry
+the DOPs times 10, as AltOS's GPS drivers send them and altoslib divides
+them, not times 5 as the comment in `ao_telemetry.h` says.
+
+## Callsign
+
+434 MHz is the amateur 70 cm band in the US: the downlink needs a licensed
+operator's callsign, and amateur rules forbid obscuring the content. AltOS's
+configuration packet (type 0x04) carries the callsign, which identifies the
+station. The firmware refuses to transmit on the CC1200 while the `callsign`
+config key is empty, and the cutdown command is signed with AES-CMAC, not
+encrypted, so its content stays readable.
+
+## Commands
+
+Every uplink command is signed (AES-CMAC, a 64-bit tag, NIST SP 800-38B
+section A.2's minimum) and carries a counter that must exceed the last one
+accepted, kept in flash beside the key: the cutdown's rules are config
+keys, so an unsigned "set the ceiling to 1 m" would be a cutdown by
+another name. The counter is written to flash before a command is acted
+on; a command whose counter cannot be stored is dropped. The CMAC runs on
+RustCrypto's software AES, the code the host tests check against RFC 4493,
+rather than the STM32WLE5's AES peripheral, whose key and word order only
+the bench could confirm. `boyant sign` (`mise run sign`) builds the frames
+on the ground. There is no acknowledgment packet: the configuration packet
+carries the last accepted counter in its flight-log-size field, which a
+TeleGPS does not use and AltosUI shows.

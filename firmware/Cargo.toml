@@ -22,7 +22,7 @@ boyant-sensors = { workspace = true, features = ["defmt"] }
 # timer that runs in Stop2 (DS13105 section 3.23.3), so it is the time driver.
 embassy-stm32 = { version = "0.6.0", features = ["defmt", "stm32wle5jc", "rt", "exti", "unstable-pac", "time-driver-lptim1", "executor-thread"] }
 embassy-executor = { version = "0.10.0", features = ["defmt"] }
-# 32 kHz ticks: exact on the LSI, 2.4 % fast on the LSE (NOTES.md, Time base).
+# 32 kHz ticks: exact on the LSI, 2.4 % fast on the LSE (notes/build.md, Time base).
 embassy-time = { version = "0.5.1", features = ["defmt", "tick-hz-32_000"] }
 embassy-sync = { version = "0.8.0", features = ["defmt"] }
 embassy-futures = "0.1.2"

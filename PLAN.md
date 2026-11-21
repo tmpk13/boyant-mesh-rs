@@ -14,12 +14,12 @@ traps: [NOTES.md](NOTES.md).
 1. **Downlink.** Position, altitude, sensor readings and the board's own
    health go out on the CC1200 for the whole flight and after landing, as
    AltOS packets, so an Altus Metrum ground station and AltosUI receive
-   them ([NOTES.md](NOTES.md#downlink-format)).
+   them ([notes/radio.md](notes/radio.md#downlink-format)).
 2. **Mesh.** The LoRa radio makes the balloon a member, and a repeater, of
-   the embedded-nano-mesh network ([NOTES.md](NOTES.md#mesh)).
+   the embedded-nano-mesh network ([notes/radio.md](notes/radio.md#mesh)).
 3. **Cutdown.** The burn channel fires on an authenticated command, or on a
    geofence or altitude-ceiling rule the flight's config sets, and never
-   otherwise ([NOTES.md](NOTES.md#cutdown-rules)).
+   otherwise ([notes/flight.md](notes/flight.md#cutdown-rules)).
 4. **Reliability on par with
    [telemetry-in-midair-rs](https://github.com/tmpk13/telemetry-in-midair-rs)**:
    every decision is a value tested on the host, the state spaces around the
@@ -57,7 +57,7 @@ re-derives the mode from GNSS or pressure.
 The exhaustive explorer is `midair-explore` from telemetry-in-midair-rs, a
 dependency-free host crate, copied into `explore/`: the commit the plan
 first pinned is not on that repo's public remote
-([NOTES.md](NOTES.md#the-explorer)). The sensor drivers got a crate of
+([notes/build.md](notes/build.md#the-explorer)). The sensor drivers got a crate of
 their own so that they are tested on the host like the CC1200's.
 
 ## Reliability, carried over from telemetry-in-midair-rs
@@ -67,20 +67,20 @@ their own so that they are tested on the host like the CC1200's.
 | Policy lives in `proto/`; the firmware drives its values and the models are built from the same values, so an unhandled case fails to compile before it fails to explore | `proto/`, same rule |
 | `explore/`: breadth-first walk, invariants, liveness, the shortest trace to a violation | the same crate; the models are listed per phase |
 | `supervise.rs`: tasks beat with a phase; a monitor feeds the hardware watchdog only while every task is inside its bound | the same, on the IWDG |
-| Two-stage watchdog: a warning interrupt writes the heartbeats down, then the reset | the IWDG has no warning stage; an LPTIM1 interrupt plays it ([NOTES.md](NOTES.md#watchdog)) |
-| Crumb in RTC RAM with a magic word and a checksum | crumb in the TAMP backup registers ([NOTES.md](NOTES.md#crumb)) |
+| Two-stage watchdog: a warning interrupt writes the heartbeats down, then the reset | the IWDG has no warning stage; the RTC wakeup timer, on the LSI like the IWDG, plays it ([notes/reliability.md](notes/reliability.md#watchdog)) |
+| Crumb in RTC RAM with a magic word and a checksum | crumb in the TAMP backup registers ([notes/reliability.md](notes/reliability.md#crumb)) |
 | Own panic handler: crumb, print, reset | the same |
-| Event log ring in a flash partition; an interrupted slot is skipped | the same, through the STM32's flash ECC ([NOTES.md](NOTES.md#flash-ecc)) |
+| Event log ring in a flash partition; an interrupted slot is skipped | the same, through the STM32's flash ECC ([notes/reliability.md](notes/reliability.md#flash-ecc)) |
 | `Requests`: one slot per kind, the newer replaces the older, cannot overflow | the same, for mode, cutdown and config commands |
 | `RADIO.example.toml` generated from the key table | `CONFIG.example.toml` generated from `proto/`'s key table |
 | `board-log` reads what the board wrote about itself | `mise run log` reads the ring over SWD |
 | `radio_sim.py`, the radio and system audits | flight replays through `proto/`, and the same two audits before the first flight |
-| Two-slot OTA with rollback | not in v1 ([NOTES.md](NOTES.md#no-bootloader)) |
+| Two-slot OTA with rollback | not in v1 ([notes/build.md](notes/build.md#no-bootloader)) |
 
 Beyond the reference:
 
 - **Every wait has a bound.** AltOS has two that do not
-  ([NOTES.md](NOTES.md#altos-waits)). An expired bound resets the
+  ([notes/radio.md](notes/radio.md#altos-waits)). An expired bound resets the
   peripheral, logs a fault and counts it in the health telemetry.
 - **Every peripheral is optional at run time.** A sensor that does not
   answer, a GNSS without a fix, a CC1200 that fails its part-number check:
@@ -101,15 +101,15 @@ TeleMini match this board copied, with its interrupt on GPIO2 as here.
 | AltOS 1.9.22 | Here |
 |-|-|
 | Packet mode: 2-GFSK at 38.4 kBd, 20.5 kHz deviation, a 4-byte 0xAA preamble, 16-bit sync 0xD391, the chip's FEC and whitening, CRC-16, RSSI and LQI appended (`drivers/ao_cc1200.c:349-380`, `drivers/ao_cc1200_CC1200.h`) | the same values, built from typed fields and checked against AltOS's numbers in a test |
-| End of packet on GPIO2 as `PKT_SYNC_RXTX`, falling edge (`ao_cc1200.c:643`, `:1495`) | the same, on EXTI10 ([NOTES.md](NOTES.md#exti-line-10)) |
+| End of packet on GPIO2 as `PKT_SYNC_RXTX`, falling edge (`ao_cc1200.c:643`, `:1495`) | the same, on EXTI10 ([notes/radio.md](notes/radio.md#exti-line-10)) |
 | Frequency word proportional to frequency, from a calibration taken at 434.550 MHz; TeleMini v3 ships 5695717 (`kernel/ao_freq.c`, `telemini-v3.0/ao_pins.h:113`) | the same formula; each board's value measured from a CW carrier, AltOS's test mode (`ao_cc1200.c:541-558`) |
 | Receive outcome from `MARC_STATUS1`; once sync is seen, the timeout stretches to the packet's airtime (`ao_cc1200.c:1030-1094`) | the same decode, as a table with a host test per status |
 | Full power `PA_CFG1 = 0x3f`, 10 mW `0x32` (`ao_cc1200.c:724-735`) | the same, as a config key |
-| Idles between packets; `SRES` is its only reset (`ao_cc1200.c:678`) | sleeps between packets ([NOTES.md](NOTES.md#cc1200-sleep)); `RADIO_RST` is the reset of last resort |
+| Idles between packets; `SRES` is its only reset (`ao_cc1200.c:678`) | sleeps between packets ([notes/radio.md](notes/radio.md#cc1200-sleep)); `RADIO_RST` is the reset of last resort |
 | RDF tone and APRS by AFSK synthesis (`ao_cc1200.c:410-533`, `:916-970`) | RDF in landed mode; APRS not in v1 |
 
 The driver is a port of AltOS's, with the bounds above added, so the repo
-is GPL-2.0-or-later ([NOTES.md](NOTES.md#license)); TI's CC120x user's
+is GPL-2.0-or-later ([notes/build.md](notes/build.md#license)); TI's CC120x user's
 guide (SWRU346) and data sheet (SWRS123) cover what AltOS leaves out, such
 as SLEEP.
 
@@ -143,11 +143,11 @@ the flight checklist is [docs/CHECKLIST.md](docs/CHECKLIST.md).
 ### 0. Workspace and first light
 
 - Cargo workspace with the four crates; `rust-toolchain.toml` pins a stable
-  toolchain and `thumbv7em-none-eabi` ([NOTES.md](NOTES.md#no-fpu)); mise
+  toolchain and `thumbv7em-none-eabi` ([notes/build.md](notes/build.md#no-fpu)); mise
   tasks `test`, `build`, `run` (probe-rs, chip `STM32WLE5JCIx`), `size`,
   `log`.
 - The first SWD contact erases Seeed's factory firmware; ask first
-  ([NOTES.md](NOTES.md#first-swd-flash)).
+  ([notes/build.md](notes/build.md#first-swd-flash)).
 - Read the option bytes and set them on purpose: RDP, BOR level,
   `IWDG_SW`, `IWDG_STOP`, `IWDG_STDBY`, `SRAM_RST`, the BOOT0 source. The
   boot check reports any drift.
@@ -157,14 +157,14 @@ the flight checklist is [docs/CHECKLIST.md](docs/CHECKLIST.md).
   starts, else LSI.
 - PA15, the burn gate, is driven high (FET off) before anything else in
   `main`.
-- Bench: the ADC reference check ([NOTES.md](NOTES.md#battery-voltage)).
+- Bench: the ADC reference check ([notes/sensors.md](notes/sensors.md#battery-voltage)).
 - Flash and RAM use tracked from here on (`mise run size`).
 
 ### 1. Reliability core
 
 - `proto::supervise`: tasks, phases, bounds. Heartbeats are two relaxed
   atomic stores; the monitor feeds the IWDG only while every task is in
-  bound. The LPTIM1 warning stage, the crumb, the panic handler, the reset
+  bound. The RTC warning stage, the crumb, the panic handler, the reset
   cause from `RCC_CSR`.
 - Event log: fixed 64-byte records in a ring of pages, a sequence number and
   a CRC each, the head found by the highest sequence, torn records skipped.
@@ -296,6 +296,6 @@ the flight checklist is [docs/CHECKLIST.md](docs/CHECKLIST.md).
 - **GNSS above 18 km** and its dynamic model, unverified.
 - **CC1200 match.** TeleMini's values, not yet swept on this board; the
   downlink's range is unknown until they are.
-- **70 cm licensing** ([NOTES.md](NOTES.md#callsign)).
+- **70 cm licensing** ([notes/radio.md](notes/radio.md#callsign)).
 - **Flash.** Embassy, four drivers, the log, the config and maybe the SDK in
   256 KB.

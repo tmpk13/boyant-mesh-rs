@@ -1,7 +1,7 @@
 //! AES-CMAC (RFC 4493; NIST SP 800-38B) over any block cipher.
 //!
-//! The firmware runs the block cipher on the STM32WLE5's AES peripheral;
-//! the host tests run it on a software AES and check RFC 4493's vectors.
+//! The firmware and the host tests both run the block cipher on RustCrypto's
+//! software AES; the tests check RFC 4493's vectors.
 //! Tags are compared in constant time.
 
 /// One AES-128 block encryption under a key the cipher already holds.

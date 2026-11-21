@@ -20,7 +20,7 @@ description = "Build the firmware for the Wio-E5 (release: size-optimized, overf
 run = "cargo build -q -p boyant-firmware --target thumbv7em-none-eabi --release"
 
 [tasks.run]
-description = "Flash the firmware over SWD with probe-rs and stream its defmt log. The first flash of a factory Wio-E5 erases Seeed's firmware (NOTES.md, First SWD flash)"
+description = "Flash the firmware over SWD with probe-rs and stream its defmt log. The first flash of a factory Wio-E5 erases Seeed's firmware (notes/build.md, First SWD flash)"
 run = "cargo run -q -p boyant-firmware --target thumbv7em-none-eabi --release"
 
 [tasks.cw]

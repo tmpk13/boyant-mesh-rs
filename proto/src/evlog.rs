@@ -29,7 +29,7 @@
 //! it - a program that was interrupted - is skipped rather than written
 //! over: flash bits only clear, and a double word programmed twice fails
 //! its ECC. Reading such a double word raises an NMI on the STM32WL; the
-//! firmware's reader turns that into [`Slot::Junk`] (NOTES.md, "Flash ECC").
+//! firmware's reader turns that into [`Slot::Junk`] (notes/reliability.md, Flash ECC).
 
 use crate::crc::crc32;
 use crate::flashmap::{DOUBLE_WORD, LOG_LEN, PAGE_LEN};

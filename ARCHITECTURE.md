@@ -73,7 +73,7 @@ A stall, from the last good beat to the reset:
 sequenceDiagram
     participant T as task
     participant W as monitor
-    participant L as LPTIM1 warning
+    participant L as RTC warning stage
     participant I as IWDG
     T->>W: beat(phase)
     Note over T: stalls
@@ -96,13 +96,13 @@ sequenceDiagram
 | CC1200 reset | PB15 | GPIO | reset of last resort |
 | CC1200 GPIO2 | PB10 | EXTI10, falling edge | end of packet; wakes from Stop2 |
 | GNSS UART | PA2 TX, PA3 RX | USART2, receive by DMA ring | |
-| GNSS PPS | PA10 | TIM1_CH3 input capture | EXTI10 belongs to PB10 ([NOTES.md](NOTES.md#exti-line-10)) |
+| GNSS PPS | PA10 | TIM1_CH3 input capture | EXTI10 belongs to PB10 ([notes/radio.md](notes/radio.md#exti-line-10)) |
 | GNSS sleep | PC0 | GPIO | `ON_OFF` |
 | Sensor bus | PB6 SCL, PB7 SDA | I2C1, 100 kHz | SCD40 0x62, AS3935 0x03, BME688 0x76, BMV080 0x54 to 0x57 |
 | AS3935 interrupt | PA0 | EXTI0; TIM2 ETR for antenna tuning | wakes from Stop2 |
 | BMV080 interrupt | PB9 | EXTI9 | open drain, active low |
 | Burn gate | PA15 | GPIO, high is off | the 100k pull-up holds it off through reset |
-| Battery | PB13 | ADC1_IN0, and VREFINT on channel 13 | [NOTES.md](NOTES.md#battery-voltage) |
+| Battery | PB13 | ADC1_IN0, and VREFINT on channel 13 | [notes/sensors.md](notes/sensors.md#battery-voltage) |
 | Status LED | PA9 | GPIO | |
 | Console | PC1 | LPUART1 TX | `DBG_TX` pad on `J202` |
 | Debug | PA13, PA14 | SWD, defmt over RTT | `J202` |
@@ -112,8 +112,8 @@ sequenceDiagram
 
 | Timer | Use |
 |-|-|
-| LPTIM1 | Embassy's time driver: the only timer that runs in Stop2 ([NOTES.md](NOTES.md#embassy)) |
-| RTC wakeup | the watchdog's warning stage ([NOTES.md](NOTES.md#watchdog)) |
+| LPTIM1 | Embassy's time driver: the only timer that runs in Stop2 ([notes/build.md](notes/build.md#embassy)) |
+| RTC wakeup | the watchdog's warning stage, on the LSI like the IWDG ([notes/reliability.md](notes/reliability.md#watchdog)) |
 | TIM1 | PPS capture on CH3 |
 | TIM2 | counts the AS3935's LCO on ETR (PA0, AF14) to tune its antenna |
 
@@ -122,7 +122,7 @@ and 4, I2C1 on 5 and 6, USART2 on channel 7 and DMA2 channel 1.
 
 ## Flash
 
-256 KB in 128 pages of 2 KB. No bootloader ([NOTES.md](NOTES.md#no-bootloader)).
+256 KB in 128 pages of 2 KB. No bootloader ([notes/build.md](notes/build.md#no-bootloader)).
 
 | Pages | Size | Use |
 |-|-|-|

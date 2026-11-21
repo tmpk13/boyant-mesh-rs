@@ -8,7 +8,7 @@
 //!
 //! The CMAC runs on RustCrypto's software AES, the code the host tests
 //! check against RFC 4493, rather than the AES peripheral, whose key and
-//! word order only the bench could confirm (NOTES.md, Commands).
+//! word order only the bench could confirm (notes/radio.md, Commands).
 
 use aes::cipher::{BlockEncrypt, KeyInit};
 use boyant_proto::cmac::BlockCipher;
