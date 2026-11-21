@@ -66,7 +66,6 @@ pub struct State {
     pub requests: Requests,
     pub token: Token,
     pub boots: u32,
-    pub boot: u16,
     pub burn_attempts: u8,
     /// The mesh node's counters, for its statistics packet.
     pub mesh_tx: u16,

@@ -36,6 +36,7 @@ embedded-hal-async = { workspace = true }
 heapless = { workspace = true }
 static_cell = "2.1"
 lora-phy = "3.0.1"
+embedded-hal-bus = { version = "0.3", features = ["async"] }
 # The command check: the same software AES the host tests run.
 aes = "0.8"
 critical-section = "1.2"

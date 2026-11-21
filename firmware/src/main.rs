@@ -94,6 +94,7 @@ async fn main(spawner: Spawner) {
     // The flash: the log's head, the config, the key.
     monitor::beat(Task::Scheduler, Phase::Persist);
     let mut ring = log::LogRing::locate();
+    defmt::info!("log: this is boot {} in the ring", ring.boot());
     let (cfg, cfg_seq, problems) = store::load_config();
     let key = store::load_key();
     shared::init(shared::State {
@@ -109,7 +110,6 @@ async fn main(spawner: Spawner) {
         requests: Requests::new(),
         token: Token::Closed,
         boots,
-        boot: ring.boot(),
         burn_attempts,
         mesh_tx: 0,
     });
@@ -181,6 +181,19 @@ async fn main(spawner: Spawner) {
     let i2c = i2c::I2c::new(p.I2C1, p.PB6, p.PB7, p.DMA1_CH5, p.DMA1_CH6, Irqs, i2c_cfg);
     let as3935_irq = ExtiInput::new(p.PA0, p.EXTI0, Pull::None, Irqs);
 
+    // The CC1200: SPI1 at 6 MHz (PB3 SCK, PB5 MOSI, PB4 MISO), chip
+    // select PB14, RADIO_RST PB15 (high: running), GPIO2 on PB10.
+    let mut spi_cfg = embassy_stm32::spi::Config::default();
+    spi_cfg.frequency = embassy_stm32::time::Hertz(6_000_000);
+    let spi1 = Spi::new(p.SPI1, p.PB3, p.PB5, p.PB4, p.DMA1_CH1, p.DMA1_CH2, Irqs, spi_cfg);
+    let cs = Output::new(p.PB14, Level::High, Speed::VeryHigh);
+    let cc1200_spi = match embedded_hal_bus::spi::ExclusiveDevice::new(spi1, cs, embassy_time::Delay) {
+        Ok(d) => d,
+        Err(_) => defmt::panic!("chip select"),
+    };
+    let radio_rst = Output::new(p.PB15, Level::High, Speed::Low);
+    let gpio2 = downlink::Irq(ExtiInput::new(p.PB10, p.EXTI10, Pull::None, Irqs));
+
     // The mesh radio.
     let subghz = Spi::new_subghz(p.SUBGHZSPI, p.DMA1_CH3, p.DMA1_CH4, Irqs);
     let iv = mesh::WioIv {
@@ -198,6 +211,6 @@ async fn main(spawner: Spawner) {
     spawner.spawn(sensors::sensors_task(sensors::BoundedI2c::new(i2c), as3935_irq).unwrap());
     spawner.spawn(mesh::mesh_task(subghz, iv).unwrap());
     spawner.spawn(gnss::gnss_task().unwrap());
-    spawner.spawn(downlink::downlink_task().unwrap());
+    spawner.spawn(downlink::downlink_task(cc1200_spi, radio_rst, gpio2).unwrap());
     spawner.spawn(scheduler::scheduler(mode, burn_attempts).unwrap());
 }
