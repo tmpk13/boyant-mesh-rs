@@ -11,10 +11,10 @@ this file covers what the firmware does with them.
 flowchart TD
     firmware["firmware/<br/>Embassy binary, STM32WLE5JC"] --> proto["proto/<br/>policy and formats, no_std"]
     firmware --> cc1200["cc1200/<br/>CC1200 driver, no_std"]
-    firmware --> nmt["nano-mesh-telemetry<br/>mesh packets (Q3)"]
+    firmware --> nmt["nano-mesh-telemetry<br/>mesh packets"]
     tools["tools/<br/>host: log, crumb, config, telemetry"] --> proto
     proto -.->|dev-dependency| explore["midair-explore<br/>from telemetry-in-midair-rs, pinned"]
-    cc1200 -.->|test vectors| altos["AltOS 1.9.22<br/>ref/, not linked"]
+    cc1200 -.->|ported from| altos["AltOS 1.9.22<br/>ref/, fetched"]
 ```
 
 `proto/` and `cc1200/` build for the host as well as the target; every

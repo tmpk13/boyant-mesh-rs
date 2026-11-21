@@ -9,4 +9,5 @@ burn-wire cutdown, and joining a LoRa mesh. Nothing is built yet:
 - `mise run fetch-altos`: clone AltOS 1.9.22, the CC1200 reference, into `ref/` (gitignored)
 
 `mise tasks` lists the rest. Components: [ARCHITECTURE.md](ARCHITECTURE.md).
-Decisions: [NOTES.md](NOTES.md). Open questions: [QUESTIONS.md](QUESTIONS.md).
+Decisions: [NOTES.md](NOTES.md). License: GPL-2.0-or-later, for the AltOS
+port ([NOTES.md](NOTES.md#license)).

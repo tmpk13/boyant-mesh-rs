@@ -1,7 +1,7 @@
 # Notes
 
 Non-obvious problems and decisions, with the reason. The plan is in
-[PLAN.md](PLAN.md); the open questions in [QUESTIONS.md](QUESTIONS.md).
+[PLAN.md](PLAN.md).
 
 ## Fetching AltOS
 
@@ -13,17 +13,49 @@ does not work from a script: git.gag.com answers 302 to
 server returns 400. The smart-HTTP clone URL redirects the same way. The
 `git://` protocol works, so `mise run fetch-altos` shallow-clones the tag
 into `ref/altos-1.9.22` and fails if the checkout's HEAD is not that commit,
-since `git://` is unauthenticated. `ref/` is gitignored: AltOS is GPL and is
-never committed here.
+since `git://` is unauthenticated. `ref/` is gitignored: the port cites AltOS
+by file and line, and the 125 MB tree is fetched, not vendored.
 
-## AltOS license
+## License
 
-AltOS is GPL version 2 or later (the header of `src/drivers/ao_cc1200.c`);
-this repo is MIT. A Rust translation of AltOS's C would be a derived work.
-The plan writes the driver from TI's CC120x user's guide (SWRU346) and the
-CC1200 data sheet (SWRS123), and uses AltOS for what to set - register
-values, packet layouts and on-air behavior are facts - and as test vectors.
-Pending [Q1](QUESTIONS.md).
+The repo is GPL-2.0-or-later, AltOS's own license (the header of
+`src/drivers/ao_cc1200.c`), so that the CC1200 driver and the telemetry
+packets can be ports of AltOS's C rather than rewrites from TI's CC120x
+user's guide (SWRU346) and data sheet (SWRS123). A port is a derived work;
+the alternative kept the repo MIT at the cost of a driver written from the
+documents. Decided 2026-11-20: the license is fine. A ported file keeps
+AltOS's copyright line (Keith Packard, 2012) and cites the AltOS file and
+line each part comes from.
+
+## Downlink format
+
+The CC1200 speaks AltOS telemetry, so a TeleDongle or TeleBT with AltosUI
+tracks the balloon with its maps and logs, at the cost of AltOS's fixed
+32-byte layouts. The balloon is a TeleGPS to AltosUI: location (0x05),
+satellite (0x06) and configuration (0x04) packets, plus companion packets
+(0x07, twelve 16-bit channels) for the sensors and the board's health.
+Decided 2026-11-20 over a format of our own, which would have needed our
+own receiver and decoder.
+
+## Mesh
+
+The LoRa radio joins the embedded-nano-mesh network with
+[nano-mesh-telemetry](https://github.com/coffee-and-telesense/nano-mesh-telemetry)
+packets: the network the repo is named for. Decided 2026-11-20 over
+telemetry-in-midair-rs's leaf/repeater frames and over no mesh. No radio
+settings came with the decision, so the PHY is LoRa at 915 MHz with 500 kHz
+channels, as in telemetry-in-midair-rs. That repo dropped embedded-nano-mesh
+because it pads every payload to 32 bytes and its listen model assumes
+sub-millisecond packets (its commit `8c286b8`); the protocol therefore sits
+behind a transport trait, so those frames can replace it.
+
+## Cutdown rules
+
+The burn fires on an authenticated command, and on two autonomous rules
+set per flight: a geofence and an altitude ceiling. Both are off unless the
+flight's config sets them, and each needs several consecutive fixes past
+its line, so one bad fix cannot end a good flight. Decided 2026-11-20 over
+a command plus a flight-time limit, and over no cutdown.
 
 ## Embassy
 

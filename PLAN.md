@@ -7,19 +7,19 @@ CC1200 434 MHz transceiver on SPI, an AT6558R GNSS receiver on a UART, four
 air sensors on I2C (SCD40, AS3935, BME688, BMV080) and a burn-wire cutdown.
 There is no regulator; everything runs straight off one cell. Components,
 pins and the flash map: [ARCHITECTURE.md](ARCHITECTURE.md). Decisions and
-traps: [NOTES.md](NOTES.md). Open choices: [QUESTIONS.md](QUESTIONS.md),
-whose recommended answers this plan already assumes.
+traps: [NOTES.md](NOTES.md).
 
 ## Goals
 
 1. **Downlink.** Position, altitude, sensor readings and the board's own
    health go out on the CC1200 for the whole flight and after landing, as
    AltOS packets, so an Altus Metrum ground station and AltosUI receive
-   them (Q2).
+   them ([NOTES.md](NOTES.md#downlink-format)).
 2. **Mesh.** The LoRa radio makes the balloon a member, and a repeater, of
-   the embedded-nano-mesh network (Q3).
-3. **Cutdown.** The burn channel fires on an authenticated command and
-   never otherwise (Q4).
+   the embedded-nano-mesh network ([NOTES.md](NOTES.md#mesh)).
+3. **Cutdown.** The burn channel fires on an authenticated command, or on a
+   geofence or altitude-ceiling rule the flight's config sets, and never
+   otherwise ([NOTES.md](NOTES.md#cutdown-rules)).
 4. **Reliability on par with
    [telemetry-in-midair-rs](https://github.com/tmpk13/telemetry-in-midair-rs)**:
    every decision is a value tested on the host, the state spaces around the
@@ -105,9 +105,10 @@ TeleMini match this board copied, with its interrupt on GPIO2 as here.
 | Idles between packets; `SRES` is its only reset (`ao_cc1200.c:678`) | sleeps between packets ([NOTES.md](NOTES.md#cc1200-sleep)); `RADIO_RST` is the reset of last resort |
 | RDF tone and APRS by AFSK synthesis (`ao_cc1200.c:410-533`, `:916-970`) | RDF in landed mode; APRS not in v1 |
 
-The driver is written from TI's CC120x user's guide (SWRU346) and the
-CC1200 data sheet (SWRS123); AltOS says what to set and supplies the test
-vectors (Q1).
+The driver is a port of AltOS's, with the bounds above added, so the repo
+is GPL-2.0-or-later ([NOTES.md](NOTES.md#license)); TI's CC120x user's
+guide (SWRU346) and data sheet (SWRS123) cover what AltOS leaves out, such
+as SLEEP.
 
 ## Phases
 
@@ -234,7 +235,9 @@ Each phase ends on its exit test, and the next starts after it.
   sent. Arm, then fire within a window. Commands arrive in CC1200 receive
   windows after each downlink, and over the mesh once phase 7 is in.
 - The burn: a bounded pulse; an attempt counter in the crumb and the log; a
-  reset during a burn does not resume it. Autonomous rules per Q4.
+  reset during a burn does not resume it. Autonomous rules: a geofence and
+  an altitude ceiling, each off unless the flight's config sets it, each
+  needing several consecutive fixes past its line.
 - Model: arm, fire, timeout, reset, replay. The FET is on only inside an
   armed window after a valid fire, never longer than the bound, and never
   again after a reset unless the policy allows it.
@@ -247,7 +250,8 @@ Each phase ends on its exit test, and the next starts after it.
   high-power transmit path, the TCXO and SMPS settings, all as found in
   telemetry-in-midair-rs's Wio-E5 crate (its history at `04a7874^`,
   `wio/src/radio.rs`).
-- The protocol per Q3 behind a transport trait; the balloon repeats;
+- embedded-nano-mesh with nano-mesh-telemetry packets behind a transport
+  trait; the balloon repeats;
   duplicates suppressed; 915 MHz under FCC Part 15 with 500 kHz channels,
   as the reference does.
 
