@@ -11,6 +11,13 @@ defmt = ["dep:defmt"]
 
 [dependencies]
 defmt = { workspace = true, optional = true }
+# The mesh (NOTES.md, Mesh): embedded-nano-mesh carried over LoRa, with the
+# team's telemetry types. embedded-io 0.6 is the version embedded-nano-mesh
+# 3.2 bounds its serial traits on.
+embedded-nano-mesh = "3.2"
+embedded-io = "0.6"
+heapless08 = { package = "heapless", version = "0.8" }
+nano-mesh-telemetry = { git = "https://github.com/coffee-and-telesense/nano-mesh-telemetry", rev = "aa5d700129643121e18ce6b8c0f1b3e042db682b" }
 
 [dev-dependencies]
 midair-explore.workspace = true

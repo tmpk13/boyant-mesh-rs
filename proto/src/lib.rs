@@ -35,3 +35,4 @@ pub mod command;
 pub mod cutdown;
 pub mod health;
 pub mod requests;
+pub mod mesh;

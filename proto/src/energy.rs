@@ -49,8 +49,8 @@ pub const AWAKE_BASE_MS: u64 = 300;
 /// figure, 118 mA) and receiving (about 5 mA with the SMPS).
 pub const LORA_TX_UA: u64 = 118_000;
 pub const LORA_RX_UA: u64 = 5_000;
-/// An embedded-nano-mesh frame on air: 3 start bytes and a 43-byte packet.
-pub const MESH_FRAME_LEN: usize = 46;
+/// An embedded-nano-mesh frame on air: 3 start bytes and a 40-byte packet.
+pub const MESH_FRAME_LEN: usize = crate::mesh::FRAME_LEN;
 
 /// The cell, assumed: no cell is named in the hardware repo; an AA bobbin
 /// LiSOCl2 (ER14505 class) holds about 2400 mAh at low drain, and the
