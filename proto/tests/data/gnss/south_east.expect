@@ -1,0 +1,14 @@
+# south_east.nmea: NMEA 4.0 style, south and east
+# Generated with exact rational arithmetic, independently of the Rust parser.
+time=03:15:00.500 date=2011-07-02 valid=1 three_d=1 used=11 lat=-349285000 lon=1386007000 alt=-1250 speed=0 course=7502 pdop=256 hdop=121 vdop=225 in_view=13 geoid=1735 sats=1:48,31:44,4:34,13:31,20:29,62:25,49:22,11:21,6:17,36:14,61:12
+time=03:15:01.500 date=2011-07-02 valid=1 three_d=1 used=12 lat=-349301000 lon=1386020000 alt=2475 speed=160 course=10672 pdop=256 hdop=121 vdop=225 in_view=13 geoid=-5 sats=6:47,16:44,7:41,55:40,163:35,30:33,12:31,14:28,15:27,44:27,47:20,57:14
+time=03:15:02.500 date=2011-07-02 valid=1 three_d=1 used=11 lat=-349318000 lon=1386044000 alt=6200 speed=319 course=13842 pdop=256 hdop=121 vdop=225 in_view=13 geoid=1735 sats=57:48,49:45,160:39,4:33,3:31,12:30,6:30,11:25,2:15,10:13,40:13
+time=03:15:03.500 date=2011-07-02 valid=1 three_d=1 used=11 lat=-400 lon=400 alt=9925 speed=479 course=17012 pdop=256 hdop=121 vdop=225 in_view=13 geoid=-5 sats=63:48,6:46,3:40,27:39,12:35,32:34,54:33,33:30,13:19,18:18,2:15
+time=03:15:04.500 date=2011-07-02 valid=1 three_d=0 used=12 lat=400 lon=-400 alt=13650 speed=638 course=20182 pdop=256 hdop=121 vdop=225 in_view=13 geoid=1735 sats=42:47,49:39,24:38,8:38,17:35,32:32,53:25,4:24,39:23,28:20,33:17,7:14
+time=03:15:05.500 date=2011-07-02 valid=1 three_d=1 used=12 lat=0 lon=0 alt=17375 speed=798 course=23352 pdop=256 hdop=121 vdop=225 in_view=13 geoid=-5 sats=58:42,3:41,1:41,26:35,59:34,64:25,14:24,21:21,9:20,10:18,55:17,18:12
+time=03:15:06.500 date=2011-07-02 valid=1 three_d=1 used=12 lat=-125000000 lon=1799999600 alt=21100 speed=957 course=26522 pdop=256 hdop=121 vdop=225 in_view=13 geoid=1735 sats=23:46,53:43,59:42,7:40,9:40,11:35,49:34,18:33,32:32,31:32,30:28,36:21
+time=03:15:07.500 date=2011-07-02 valid=1 three_d=1 used=10 lat=-125000000 lon=-1799999600 alt=24825 speed=1117 course=29692 pdop=256 hdop=121 vdop=225 in_view=13 geoid=-5 sats=27:44,9:40,18:30,4:29,34:28,31:23,56:17,32:16,19:16,64:14
+time=03:15:08.500 date=2011-07-02 valid=1 three_d=1 used=10 lat=-125000000 lon=1800000000 alt=28550 speed=1276 course=32862 pdop=256 hdop=121 vdop=225 in_view=13 geoid=1735 sats=21:48,9:42,13:41,48:41,159:28,25:20,16:18,12:15,14:15,56:13
+time=03:15:09.500 date=2011-07-02 valid=1 three_d=1 used=10 lat=-899999600 lon=450000000 alt=32275 speed=1436 course=32 pdop=256 hdop=121 vdop=225 in_view=13 geoid=-5 sats=6:46,163:36,60:31,32:30,38:30,14:26,7:22,22:13,59:13,31:12
+time=03:15:10.500 date=2011-07-02 valid=1 three_d=1 used=12 lat=-338688000 lon=1512093000 alt=36000 speed=1595 course=3202 pdop=256 hdop=121 vdop=225 in_view=13 geoid=1735 sats=61:46,6:41,1:37,20:35,163:31,24:26,14:24,160:22,43:22,44:20,5:13,7:12
+end lines=110 epochs=11 dropped=0

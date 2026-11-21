@@ -1,0 +1,10 @@
+# l76k_dual.log: the first 6 epochs, NMEA and CASIC binary interleaved
+# Generated with exact rational arithmetic, independently of the Rust parser.
+time=07:15:51.000 date=2026-08-06 valid=1 three_d=1 used=17 lat=476619590 lon=-1223263628 alt=7750 speed=0 course=28635 pdop=130 hdop=80 vdop=110 in_view=24 geoid=-2160 sats=66:36,75:35,86:33,55:32,1:31,164:31,19:30,6:29,24:28,84:28,85:28,17:27
+time=07:15:52.000 date=2026-08-06 valid=1 three_d=1 used=17 lat=476619592 lon=-1223263628 alt=7750 speed=0 course=28635 pdop=130 hdop=80 vdop=110 in_view=24 geoid=-2160 sats=66:36,75:35,1:32,55:32,164:31,19:30,6:29,24:28,84:28,85:28,17:27,22:27
+time=07:15:53.000 date=2026-08-06 valid=1 three_d=1 used=17 lat=476619593 lon=-1223263628 alt=7750 speed=0 course=28635 pdop=130 hdop=80 vdop=110 in_view=24 geoid=-2160 sats=66:36,75:35,86:33,1:32,55:32,164:31,19:30,6:29,24:28,84:28,85:28,17:27
+time=07:15:54.000 date=2026-08-06 valid=1 three_d=1 used=17 lat=476619593 lon=-1223263628 alt=7750 speed=0 course=28635 pdop=130 hdop=80 vdop=110 in_view=24 geoid=-2160 sats=66:36,75:35,86:33,1:32,55:31,164:31,19:30,6:29,24:28,84:28,85:28,17:26
+time=07:15:55.000 date=2026-08-06 valid=1 three_d=1 used=17 lat=476619593 lon=-1223263628 alt=7750 speed=0 course=28635 pdop=130 hdop=80 vdop=110 in_view=24 geoid=-2160 sats=66:36,75:35,86:33,1:32,55:31,164:31,19:30,6:29,24:28,84:28,85:28,17:26
+time=07:15:56.000 date=2026-08-06 valid=1 three_d=1 used=17 lat=476619595 lon=-1223263630 alt=7750 speed=0 course=28635 pdop=130 hdop=80 vdop=110 in_view=24 geoid=-2160 sats=66:36,75:35,1:32,55:31,164:31,19:30,6:29,24:28,84:28,85:28,17:26,22:26
+end lines=96 epochs=6 dropped=0
+frames 0100=6 0101=6 0103=6 0110=6 0120=6 0121=6 0122=6
