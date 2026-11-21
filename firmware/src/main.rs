@@ -34,7 +34,7 @@ mod status;
 mod store;
 mod watchdog;
 
-use boyant_proto::crumb::{Crumb, Reason, FLAG_BURNING};
+use boyant_proto::crumb::{Crumb, Reason, FLAG_BURNING, FLAG_FENCE_SEEN};
 use boyant_proto::evlog::{Event, Kind};
 use boyant_proto::health::{Fault, Health, Readings};
 use boyant_proto::mode::Mode;
@@ -70,6 +70,7 @@ bind_interrupts!(pub struct Irqs {
 async fn main(spawner: Spawner) {
     let early = board::early();
     let p = embassy_stm32::init(board::config(&early));
+    board::enable_lse_css(&early);
     monitor::start();
 
     // This boot's crumb, before any task exists: the mode carried over a
@@ -79,12 +80,14 @@ async fn main(spawner: Spawner) {
         .and_then(|c| Mode::from_wire(c.mode))
         .unwrap_or(Mode::Ground);
     let burn_attempts = previous.map_or(0, |c| c.burn_attempts);
+    let fence_seen = previous.is_some_and(|c| c.flags & FLAG_FENCE_SEEN != 0);
     let boots = previous.map_or(1, |c| c.boots.wrapping_add(1));
     crumb::init(Crumb {
         boots,
         mode: mode.as_wire(),
         reason: Reason::Snapshot,
         burn_attempts,
+        flags: if fence_seen { FLAG_FENCE_SEEN } else { 0 },
         ..Crumb::default()
     });
     defmt::info!(
@@ -140,6 +143,10 @@ async fn main(spawner: Spawner) {
                 let e = Event::new(Kind::Warning, u16::from(c.task), [u32::from(c.phase), u32::from(c.detail), 0, 0]);
                 let _ = ring.append(e, c.uptime_s);
             }
+            Reason::Fault => {
+                let e = Event::new(Kind::Panic, 1, [c.panic_line, 0, 0, 0]).with_text(c.panic_file());
+                let _ = ring.append(e, c.uptime_s);
+            }
             _ => {}
         }
         if c.flags & FLAG_BURNING != 0 {
@@ -161,7 +168,7 @@ async fn main(spawner: Spawner) {
         defmt::warn!("option bytes {=u32:#010x}, expected {=u32:#010x}", early.optr, optbytes::EXPECTED);
     }
     if !early.lse {
-        shared::fault(Fault::Lse);
+        shared::fault_detail(Fault::Lse, u32::from(early.lse_distrusted));
     }
 
     // The console.
@@ -218,9 +225,10 @@ async fn main(spawner: Spawner) {
         rf_tx: Output::new(p.PA5, Level::Low, Speed::Low),
     };
 
-    // The status LED: one blink at boot.
+    // The status LED: one blink at boot, timed on the core clock so that a
+    // stopped time base cannot hang the boot here.
     let mut led = Output::new(p.PA9, Level::High, Speed::Low);
-    embassy_time::Timer::after_millis(100).await;
+    cortex_m::asm::delay(48_000 * 100);
     led.set_low();
 
     spawner.spawn(monitor::monitor(ring).unwrap());
@@ -230,10 +238,10 @@ async fn main(spawner: Spawner) {
     spawner.spawn(gnss::gnss_task(gnss_pins).unwrap());
     spawner.spawn(downlink::downlink_task(cc1200_spi, radio_rst, gpio2).unwrap());
     #[cfg(not(feature = "ground"))]
-    spawner.spawn(scheduler::scheduler(mode, burn_attempts).unwrap());
+    spawner.spawn(scheduler::scheduler(mode, burn_attempts, fence_seen).unwrap());
     #[cfg(feature = "ground")]
     {
-        let _ = (mode, burn_attempts);
+        let _ = (mode, burn_attempts, fence_seen);
         spawner.spawn(ground::ground_task().unwrap());
     }
 }

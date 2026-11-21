@@ -49,27 +49,10 @@ pub fn feed() {
     key(KEY_RELOAD);
 }
 
-/// Start the warning stage: the RTC wakeup timer on the 1 Hz ck_spre clock,
-/// with its interrupt on EXTI direct line 20 (RM0461 section 14.3.1,
-/// table 81) at the highest
-/// priority.
-pub fn start_warning() {
-    pac::EXTI.imr(0).modify(|w| w.set_line(20, true));
-    arm_warning();
-    let irq = interrupt::RTC_WKUP;
-    irq.set_priority(interrupt::Priority::P0);
-    // SAFETY: the handler below is defined and touches only registers and
-    // the crumb, under a critical section.
-    unsafe { irq.enable() };
-}
-
-/// Feed the IWDG and push the warning stage out again.
-pub fn feed_and_rearm() {
-    feed();
-    arm_warning();
-}
-
-fn arm_warning() {
+/// Stop a countdown the previous boot left running: the RTC runs through a
+/// system reset, and its wakeup timer with it. Called before Embassy, with
+/// the backup domain writable.
+pub fn disarm_early() {
     let rtc = pac::RTC;
     rtc.wpr().write_value(pac::rtc::regs::Wpr(0xCA));
     rtc.wpr().write_value(pac::rtc::regs::Wpr(0x53));
@@ -77,23 +60,68 @@ fn arm_warning() {
         w.set_wute(false);
         w.set_wutie(false);
     });
-    // WUTWF says the timer can be written; it takes up to two RTCCLK
-    // cycles. Bounded: if it never comes the old value stays, which is the
-    // same value.
-    for _ in 0..10_000 {
+    rtc.scr().write(|w| w.set_cwutf(pac::rtc::vals::Calrf::CLEAR));
+    rtc.wpr().write_value(pac::rtc::regs::Wpr(0xFF));
+}
+
+/// Start the warning stage: the RTC wakeup timer on the 1 Hz ck_spre clock,
+/// with its interrupt on EXTI direct line 20 (RM0461 section 14.3.1,
+/// table 81) at the highest priority. Returns whether the timer took its
+/// settings.
+pub fn start_warning() -> bool {
+    pac::EXTI.imr(0).modify(|w| w.set_line(20, true));
+    let ok = arm_warning();
+    let irq = interrupt::RTC_WKUP;
+    irq.set_priority(interrupt::Priority::P0);
+    // SAFETY: the handler below is defined and touches only registers and
+    // the crumb, under a critical section.
+    unsafe { irq.enable() };
+    ok
+}
+
+/// Feed the IWDG and push the warning stage out again. Returns whether the
+/// RTC took the new countdown.
+pub fn feed_and_rearm() -> bool {
+    feed();
+    arm_warning()
+}
+
+/// Restart the wakeup countdown. RM0461 section 30.3.9: with WUTE cleared,
+/// WUTWF says WUTR and WUCKSEL can be written, up to one ck_apre and one
+/// RTCCLK cycle later - about 4 ms with the reset prescalers. The wait is
+/// bounded at 10 ms on the core clock; the settings go in while the timer
+/// is stopped and the enable in a write of its own; both are read back.
+fn arm_warning() -> bool {
+    let rtc = pac::RTC;
+    let seconds = (WARNING_AFTER_MS / 1_000).saturating_sub(1) as u16;
+    rtc.wpr().write_value(pac::rtc::regs::Wpr(0xCA));
+    rtc.wpr().write_value(pac::rtc::regs::Wpr(0x53));
+    rtc.cr().modify(|w| {
+        w.set_wute(false);
+        w.set_wutie(false);
+    });
+    let mut writable = false;
+    for _ in 0..1_000 {
         if rtc.icsr().read().wutwf() {
+            writable = true;
             break;
         }
+        // 10 us at 48 MHz.
+        cortex_m::asm::delay(480);
     }
-    let seconds = (WARNING_AFTER_MS / 1_000).saturating_sub(1) as u16;
-    rtc.wutr().write(|w| w.set_wut(seconds));
+    if writable {
+        rtc.wutr().write(|w| w.set_wut(seconds));
+        rtc.cr().modify(|w| w.set_wucksel(pac::rtc::vals::Wucksel::CLOCK_SPARE));
+    }
     rtc.scr().write(|w| w.set_cwutf(pac::rtc::vals::Calrf::CLEAR));
     rtc.cr().modify(|w| {
-        w.set_wucksel(pac::rtc::vals::Wucksel::CLOCK_SPARE);
         w.set_wute(true);
         w.set_wutie(true);
     });
     rtc.wpr().write_value(pac::rtc::regs::Wpr(0xFF));
+    writable
+        && rtc.wutr().read().wut() == seconds
+        && rtc.cr().read().wucksel() == pac::rtc::vals::Wucksel::CLOCK_SPARE
 }
 
 #[allow(non_snake_case)]
@@ -102,6 +130,7 @@ fn RTC_WKUP() {
     // The monitor has not fed the watchdog for the warning time: it is
     // stopped, or something keeps it from running. Write down the oldest
     // heartbeat and reset before the IWDG does it with less to go on.
+    crate::cutdown::gate_off();
     critical_section::with(|_| {
         let sup = crate::monitor::snapshot();
         let now = crate::monitor::now_ms();

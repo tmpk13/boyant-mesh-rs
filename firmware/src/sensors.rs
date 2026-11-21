@@ -21,7 +21,7 @@ use boyant_sensors::bme688::{self, Bme688};
 use boyant_sensors::bus::{Attempt, BusHealth, Device, I2cFault, Policy as BusPolicy};
 use boyant_sensors::scd40::{self, Scd40};
 use boyant_sensors::bmv080;
-use embassy_futures::select::{Either, select};
+use embassy_futures::select::{Either3, select3};
 use embassy_stm32::exti::ExtiInput;
 use embassy_stm32::i2c::{self, I2c, Master};
 use embassy_stm32::mode::Async;
@@ -179,7 +179,11 @@ async fn count_lco(gate_ms: u32) -> u32 {
     t.smcr().modify(|w| w.set_ece(true));
     t.cnt().write_value(0);
     t.cr1().modify(|w| w.set_cen(true));
-    Timer::after_millis(u64::from(gate_ms)).await;
+    // A busy wait, not a timer: TIM2 runs on PCLK1, which stops in Stop
+    // mode, and a timer wait would let the executor enter it mid-count.
+    for _ in 0..gate_ms {
+        cortex_m::asm::delay(48_000);
+    }
     t.cr1().modify(|w| w.set_cen(false));
     let count = t.cnt().read();
     t.smcr().modify(|w| w.set_ece(false));
@@ -256,10 +260,19 @@ pub async fn sensors_task(i2c: BoundedI2c, mut as3935_irq: ExtiInput<'static, As
     }
 
     loop {
-        beat_wait(Task::Sensors, Phase::Wait, 24 * 3_600_000);
-        let job = match select(SENSOR_JOB.wait(), as3935_irq.wait_for_rising_edge()).await {
-            Either::First(job) => job,
-            Either::Second(()) => {
+        // An hourly re-beat keeps a task with no job for a day from reading
+        // as stalled (landed and stored modes read no sensors).
+        beat_wait(Task::Sensors, Phase::Wait, 3_600_000);
+        let (id, job) = match select3(
+            SENSOR_JOB.wait(),
+            as3935_irq.wait_for_rising_edge(),
+            Timer::after_secs(3_600),
+        )
+        .await
+        {
+            Either3::First(job) => job,
+            Either3::Third(()) => continue,
+            Either3::Second(()) => {
                 beat(Task::Sensors, Phase::As3935);
                 match lightning.read_event().await {
                     Ok(ev) => {
@@ -277,6 +290,17 @@ pub async fn sensors_task(i2c: BoundedI2c, mut as3935_irq: ExtiInput<'static, As
             }
         };
         let now = uptime_s();
+        if job.bme688 {
+            // Cleared before every attempt: a BME688 that stopped answering
+            // must not leave its last pressure to be fed to the mode machine
+            // as a fresh sample, every wake, until it reads as landed.
+            shared::with(|s| {
+                s.readings.temp_cc = None;
+                s.readings.pressure_pa = None;
+                s.readings.rh_cpct = None;
+                s.readings.gas_ohm = None;
+            });
+        }
         if job.bme688 && health.attempt(Device::Bme688, now) != Attempt::Skip {
             beat(Task::Sensors, Phase::Bme688);
             match bme.measure(&bme688::Config::default()).await {
@@ -292,6 +316,12 @@ pub async fn sensors_task(i2c: BoundedI2c, mut as3935_irq: ExtiInput<'static, As
                 Err(e) => record(&mut health, Device::Bme688, Some(boyant_sensors::bus::Classify::fault(&e)), &policy),
             }
         }
+        if job.scd40 {
+            shared::with(|s| {
+                s.readings.co2_ppm = None;
+                s.readings.scd40_temp_cc = None;
+            });
+        }
         if job.scd40 && health.attempt(Device::Scd40, now) != Attempt::Skip {
             beat(Task::Sensors, Phase::Scd40);
             let pressure = shared::with(|s| s.readings.pressure_pa);
@@ -306,6 +336,6 @@ pub async fn sensors_task(i2c: BoundedI2c, mut as3935_irq: ExtiInput<'static, As
                 Err(e) => record(&mut health, Device::Scd40, Some(boyant_sensors::bus::Classify::fault(&e)), &policy),
             }
         }
-        SENSOR_DONE.signal(());
+        SENSOR_DONE.signal((id, ()));
     }
 }

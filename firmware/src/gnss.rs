@@ -177,7 +177,9 @@ async fn session(pins: &mut Pins, st: &mut State, until: Instant, want_fix: bool
         }
         for e in epochs {
             let climb = match (st.last, e.fix.three_d) {
-                (Some((t, alt)), true) if at_s > t => ((e.fix.alt_cm - alt) / (at_s - t) as i32).clamp(-32_000, 32_000) as i16,
+                (Some((t, alt)), true) if at_s > t => {
+                    ((i64::from(e.fix.alt_cm) - i64::from(alt)) / i64::from(at_s - t)).clamp(-32_000, 32_000) as i16
+                }
                 _ => 0,
             };
             if e.fix.valid && e.fix.three_d {
@@ -243,8 +245,7 @@ pub async fn gnss_task(mut pins: Pins) {
     // The receiver starts with the board: run the plan once it speaks.
     st.conf.restart(now_ms());
     loop {
-        beat_wait(Task::Gnss, Phase::Wait, 24 * 3_600_000);
-        let job = GNSS_JOB.wait().await;
+        let (id, job) = shared::next_job(Task::Gnss, &GNSS_JOB).await;
         match job {
             Gnss::Off => {
                 beat(Task::Gnss, Phase::GnssSleep);
@@ -260,7 +261,7 @@ pub async fn gnss_task(mut pins: Pins) {
                 }
                 beat(Task::Gnss, Phase::GnssSleep);
                 pins.on_off.set_low();
-                GNSS_DONE.signal(got);
+                GNSS_DONE.signal((id, got));
             }
             Gnss::Continuous => {
                 beat(Task::Gnss, Phase::GnssWake);
@@ -268,17 +269,24 @@ pub async fn gnss_task(mut pins: Pins) {
                 // A running receiver prints an epoch a second.
                 let until = Instant::now() + Duration::from_secs(3);
                 let got = session(&mut pins, &mut st, until, false).await;
-                GNSS_DONE.signal(got);
+                GNSS_DONE.signal((id, got));
             }
         }
         // A receiver that said nothing for three sessions gets a power
         // cycle through its ON_OFF line.
         if st.silent_sessions >= 3 {
+            let was_on = matches!(job, Gnss::Continuous);
             pins.on_off.set_low();
             Timer::after_millis(1_000).await;
             pins.on_off.set_high();
             st.conf.restart(now_ms());
             st.silent_sessions = 0;
+            // Back to the state the job left it in: a receiver that runs
+            // but is not heard must not run for a whole flight wake.
+            if !was_on {
+                Timer::after_millis(100).await;
+                pins.on_off.set_low();
+            }
         }
     }
 }

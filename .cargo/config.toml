@@ -1,6 +1,9 @@
 # The Wio-E5's STM32WLE5JC: Cortex-M4 without an FPU, so soft float.
 [target.thumbv7em-none-eabi]
 runner = "probe-rs run --chip STM32WLE5JCIx --connect-under-reset"
+# flip-link puts the stack below the static data, so an overflow faults
+# (and the HardFault handler writes the crumb) instead of corrupting it.
+linker = "flip-link"
 
 [env]
 DEFMT_LOG = "info"

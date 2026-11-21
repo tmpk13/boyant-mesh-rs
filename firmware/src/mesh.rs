@@ -66,9 +66,21 @@ impl ErrorType for SubGhzSpi {
     type Error = embassy_stm32::spi::Error;
 }
 
+/// Raises the radio's chip select when dropped: an exchange cancelled by a
+/// timeout must not leave NSS low, or the next command is clocked in as
+/// part of the aborted one.
+struct NssGuard;
+
+impl Drop for NssGuard {
+    fn drop(&mut self) {
+        pac::PWR.subghzspicr().modify(|w| w.set_nss(true));
+    }
+}
+
 impl SpiDevice for SubGhzSpi {
     async fn transaction(&mut self, ops: &mut [Operation<'_, u8>]) -> Result<(), Self::Error> {
         pac::PWR.subghzspicr().modify(|w| w.set_nss(false));
+        let _nss = NssGuard;
         let mut r = Ok(());
         for op in ops {
             r = match op {
@@ -85,7 +97,6 @@ impl SpiDevice for SubGhzSpi {
                 break;
             }
         }
-        pac::PWR.subghzspicr().modify(|w| w.set_nss(true));
         r
     }
 }
@@ -220,7 +231,9 @@ async fn slot(lora: &mut Radio2, node: &mut NanoMesh, listen_ms: u16) -> Result<
     while Instant::now() < deadline {
         // Transmit what is due.
         while let Some(frame) = node.next_frame(now_ms()) {
-            beat(Task::Mesh, Phase::MeshSend);
+            // The bound is the frame's own: twice its time on air, the
+            // token wait and margin, which at SF12 and 125 kHz is seconds.
+            beat_wait(Task::Mesh, Phase::MeshSend, op_bound.as_millis() as u32 + 2_000);
             if !shared::take_token(Radio::Lora, 2_000).await {
                 break;
             }
@@ -303,6 +316,11 @@ pub async fn mesh_task(spi: Spi<'static, Async, Master>, iv: WioIv) {
         rx_boost: false,
     };
     let kind = Sx126x::new(SubGhzSpi::new(spi), iv, config);
+    // The radio's interrupt is EXTI direct line 44; a direct line wakes the
+    // core from Stop only while its bit in EXTI_IMR2 is set (RM0461 section
+    // 14.3.1, table 81), and it resets clear. Without it every TxDone and
+    // RxDone waits for the next timer.
+    pac::EXTI.imr(1).modify(|w| w.set_line(44 - 32, true));
     beat(Task::Mesh, Phase::MeshInit);
     let public = shared::with(|s| s.cfg.lora_public);
     let mut lora = match with_timeout(Duration::from_secs(2), LoRa::new(kind, public, Delay)).await {
@@ -311,21 +329,22 @@ pub async fn mesh_task(spi: Spi<'static, Async, Master>, iv: WioIv) {
             shared::fault(Fault::Lora);
             // No radio: answer every job at once, so the scheduler moves on.
             loop {
-                beat_wait(Task::Mesh, Phase::Wait, 24 * 3_600_000);
-                MESH_JOB.wait().await;
-                MESH_DONE.signal(());
+                let (id, _) = shared::next_job(Task::Mesh, &MESH_JOB).await;
+                MESH_DONE.signal((id, ()));
             }
         }
     };
     let _ = lora.sleep(false).await;
     let mut node: Option<(u8, NanoMesh)> = None;
     loop {
-        beat_wait(Task::Mesh, Phase::Wait, 24 * 3_600_000);
-        let listen_ms = MESH_JOB.wait().await;
+        let (id, listen_ms) = shared::next_job(Task::Mesh, &MESH_JOB).await;
         beat(Task::Mesh, Phase::MeshInit);
-        let address = shared::with(|s| s.cfg.mesh_address);
+        let (address, phy) = shared::with(|s| (s.cfg.mesh_address, boyant_proto::energy::mesh_phy(&s.cfg)));
         if node.as_ref().map(|n| n.0) != Some(address) {
-            node = NanoMesh::new(address, 250).map(|n| (address, n));
+            // The node's own gap between transmissions must exceed a
+            // frame's time on air, or it talks over its own frames.
+            let listen_period = (phy.airtime_us(FRAME_LEN) / 1_000 * 2 + 100).max(250);
+            node = NanoMesh::new(address, listen_period).map(|n| (address, n));
         }
         if let Some((_, n)) = node.as_mut() {
             let r = with_timeout(Duration::from_secs(2), lora.init()).await;
@@ -348,6 +367,6 @@ pub async fn mesh_task(spi: Spi<'static, Async, Master>, iv: WioIv) {
                 [u32::from(s.tx_frames), u32::from(s.rx_frames), u32::from(s.rx_useful), uptime_s()],
             ).with_text("mesh slot"));
         }
-        MESH_DONE.signal(());
+        MESH_DONE.signal((id, ()));
     }
 }

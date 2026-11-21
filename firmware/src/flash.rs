@@ -54,7 +54,9 @@ const BUSY_BOUND: u32 = 1_000_000;
 fn wait_idle() -> Result<(), FlashError> {
     for _ in 0..BUSY_BOUND {
         let sr = pac::FLASH.sr().read();
-        if !sr.bsy() && !sr.cfgbsy() {
+        // PESD: a program or erase is suspended (the other core's, on a
+        // dual-core part); nothing may start until it clears (RM0461 3.3.6).
+        if !sr.bsy() && !sr.cfgbsy() && !sr.pesd() {
             let errors = sr.0 & SR_ERRORS;
             if errors != 0 {
                 pac::FLASH.sr().write_value(pac::flash::regs::Sr(errors));
@@ -95,11 +97,24 @@ pub fn erase_page(page: u32) -> Result<(), FlashError> {
             pac::FLASH.cr().modify(|w| w.set_strt(true));
             let r = wait_idle();
             pac::FLASH.cr().modify(|w| w.set_per(false));
+            flush_data_cache();
             r
         })();
         lock();
         r
     })
+}
+
+/// Reset the flash data cache after an erase, as ST's HAL does: lines it
+/// holds from before the erase would read back stale (RM0461 3.3.5).
+fn flush_data_cache() {
+    let acr = pac::FLASH.acr();
+    if acr.read().dcen() {
+        acr.modify(|w| w.set_dcen(false));
+        acr.modify(|w| w.set_dcrst(true));
+        acr.modify(|w| w.set_dcrst(false));
+        acr.modify(|w| w.set_dcen(true));
+    }
 }
 
 /// Program `data` at `addr`, a double word at a time. `addr` must be
@@ -142,6 +157,12 @@ pub fn program(addr: u32, data: &[u8]) -> Result<(), FlashError> {
 /// the way is reported as `Ecc` with its address, and `out` holds whatever
 /// the bus returned.
 pub fn read(addr: u32, out: &mut [u8]) -> Result<(), FlashError> {
+    // A single-error flag left set keeps FLASH_ECCR from recording a later
+    // error's address (RM0461 3.3.3): clear both flags first.
+    pac::FLASH.eccr().modify(|w| {
+        w.set_eccc(true);
+        w.set_eccd(true);
+    });
     ECC_SEEN.store(false, Ordering::Relaxed);
     for (i, b) in out.iter_mut().enumerate() {
         // SAFETY: the caller reads inside the flash, which is always mapped.

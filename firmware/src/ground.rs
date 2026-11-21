@@ -50,13 +50,17 @@ pub async fn ground_task() {
             crate::status::line(format_args!("uplink queued")).await;
         }
         let listen = shared::with(|s| s.cfg.mesh_listen_ms).max(1_000);
-        MESH_DONE.reset();
-        MESH_JOB.signal(listen);
+        let id = shared::new_job_id();
+        MESH_JOB.signal((id, listen));
         beat_wait(Task::Scheduler, Phase::Wait, u32::from(listen) + 15_000);
-        let _ = embassy_time::with_timeout(
-            embassy_time::Duration::from_millis(u64::from(listen) + 15_000),
-            MESH_DONE.wait(),
-        )
-        .await;
+        let deadline = embassy_time::Instant::now() + embassy_time::Duration::from_millis(u64::from(listen) + 15_000);
+        loop {
+            let left = deadline.saturating_duration_since(embassy_time::Instant::now());
+            match embassy_time::with_timeout(left, MESH_DONE.wait()).await {
+                Ok((got, ())) if got == id => break,
+                Ok(_) => continue,
+                Err(_) => break,
+            }
+        }
     }
 }

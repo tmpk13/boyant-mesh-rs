@@ -7,6 +7,7 @@
 //! deals with the worker.
 
 use core::cell::RefCell;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use boyant_proto::command::Kind;
 use boyant_proto::config::{Config, KeyRecord};
@@ -17,10 +18,12 @@ use boyant_proto::mode::Mode;
 use boyant_proto::power::Shed;
 use boyant_proto::requests::Requests;
 use boyant_proto::schedule::{Downlink, Gnss};
+use boyant_proto::supervise::{Phase, Task};
 use boyant_proto::token::{Radio, Token};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
+use embassy_time::{Duration, with_timeout};
 
 /// The latest fix, as the scheduler and the downlink use it.
 #[derive(Clone, Copy, Debug, Default, defmt::Format)]
@@ -103,12 +106,15 @@ pub fn fault_detail(f: Fault, detail: u32) {
     crate::log::post(Event::new(LogKind::Fault, f as u16, [u32::from(n), detail, 0, 0]).with_text(f.as_str()));
 }
 
-/// File an accepted command and wake the scheduler.
-pub fn file_command(kind: Kind, counter: u32) {
-    with(|s| {
-        s.requests.put_command(kind, counter);
-    });
+/// File an authenticated command. Returns whether it was filed; only then
+/// may its counter be accepted.
+pub fn file_command(kind: Kind, counter: u32) -> bool {
+    let filed = with(|s| s.requests.put_command(kind, counter));
+    if filed == boyant_proto::requests::Filed::Full {
+        return false;
+    }
     REQUEST.signal(());
+    true
 }
 
 /// Take the token for `radio`, waiting up to `wait_ms` for it.
@@ -128,12 +134,33 @@ pub fn release_token(radio: Radio) {
 }
 
 // -- jobs and results
+//
+// Every job carries a number and its result carries it back, so a result
+// from a job the scheduler already gave up on cannot answer a later one.
+
+static JOB_ID: AtomicU32 = AtomicU32::new(1);
+
+/// A fresh job number.
+pub fn new_job_id() -> u32 {
+    JOB_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+/// A worker's wait for its next job: re-beats every hour, so a task with
+/// nothing to do for a day is not a stall.
+pub async fn next_job<T: Send>(task: Task, sig: &Signal<CriticalSectionRawMutex, T>) -> T {
+    loop {
+        crate::monitor::beat_wait(task, Phase::Wait, 3_600_000);
+        if let Ok(job) = with_timeout(Duration::from_secs(3_600), sig.wait()).await {
+            return job;
+        }
+    }
+}
 
 /// A request was filed.
 pub static REQUEST: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
-pub static GNSS_JOB: Signal<CriticalSectionRawMutex, Gnss> = Signal::new();
-pub static GNSS_DONE: Signal<CriticalSectionRawMutex, bool> = Signal::new();
+pub static GNSS_JOB: Signal<CriticalSectionRawMutex, (u32, Gnss)> = Signal::new();
+pub static GNSS_DONE: Signal<CriticalSectionRawMutex, (u32, bool)> = Signal::new();
 
 #[derive(Clone, Copy, defmt::Format)]
 pub struct SensorJob {
@@ -141,8 +168,8 @@ pub struct SensorJob {
     pub scd40: bool,
     pub bmv080: bool,
 }
-pub static SENSOR_JOB: Signal<CriticalSectionRawMutex, SensorJob> = Signal::new();
-pub static SENSOR_DONE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+pub static SENSOR_JOB: Signal<CriticalSectionRawMutex, (u32, SensorJob)> = Signal::new();
+pub static SENSOR_DONE: Signal<CriticalSectionRawMutex, (u32, ())> = Signal::new();
 
 #[derive(Clone, Copy, defmt::Format)]
 pub struct DownlinkJob {
@@ -150,11 +177,11 @@ pub struct DownlinkJob {
     pub listen_ms: u16,
     pub rdf: bool,
 }
-pub static DOWNLINK_JOB: Signal<CriticalSectionRawMutex, DownlinkJob> = Signal::new();
-pub static DOWNLINK_DONE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+pub static DOWNLINK_JOB: Signal<CriticalSectionRawMutex, (u32, DownlinkJob)> = Signal::new();
+pub static DOWNLINK_DONE: Signal<CriticalSectionRawMutex, (u32, ())> = Signal::new();
 
-pub static MESH_JOB: Signal<CriticalSectionRawMutex, u16> = Signal::new();
-pub static MESH_DONE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+pub static MESH_JOB: Signal<CriticalSectionRawMutex, (u32, u16)> = Signal::new();
+pub static MESH_DONE: Signal<CriticalSectionRawMutex, (u32, ())> = Signal::new();
 
-pub static BURN_JOB: Signal<CriticalSectionRawMutex, Decision> = Signal::new();
-pub static BURN_DONE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+pub static BURN_JOB: Signal<CriticalSectionRawMutex, (u32, Decision)> = Signal::new();
+pub static BURN_DONE: Signal<CriticalSectionRawMutex, (u32, ())> = Signal::new();

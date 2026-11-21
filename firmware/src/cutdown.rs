@@ -54,9 +54,14 @@ pub fn check_frame(frame: &[u8]) {
     let mut aes = SoftAes(aes::Aes128::new(&key.key.into()));
     match Command::verify(frame, serial, last, &mut aes) {
         Ok(cmd) => {
-            shared::with(|s| s.last_counter = s.last_counter.max(cmd.counter));
-            crate::log::post(Event::new(Kind::Note, 2, [cmd.counter, 0, 0, 0]).with_text("command accepted"));
-            shared::file_command(cmd.kind, cmd.counter);
+            // Filed first: a command its queue has no room for is refused
+            // with its counter unspent, so the ground can send it again.
+            if shared::file_command(cmd.kind, cmd.counter) {
+                shared::with(|s| s.last_counter = s.last_counter.max(cmd.counter));
+                crate::log::post(Event::new(Kind::Note, 2, [cmd.counter, 0, 0, 0]).with_text("command accepted"));
+            } else {
+                shared::fault_detail(Fault::CommandRefused, 5);
+            }
         }
         Err(Refusal::NotACommand | Refusal::NotForUs) => {}
         Err(r) => {
@@ -71,13 +76,21 @@ pub fn check_frame(frame: &[u8]) {
     }
 }
 
+/// Busy-wait `ms` milliseconds on the core clock (MSI, 48 MHz), not on
+/// Embassy's time: the burn's length must not depend on the LSE, whose
+/// failure would freeze every Embassy timer with the gate on.
+fn spin_ms(ms: u32) {
+    for _ in 0..ms {
+        cortex_m::asm::delay(48_000);
+    }
+}
+
 #[embassy_executor::task]
 pub async fn cutdown_task() {
     loop {
-        beat_wait(Task::Cutdown, Phase::Wait, 24 * 3_600_000);
-        let d = BURN_JOB.wait().await;
+        let (id, d) = shared::next_job(Task::Cutdown, &BURN_JOB).await;
         let Decision::Burn { ms, rule, attempt } = d else {
-            BURN_DONE.signal(());
+            BURN_DONE.signal((id, ()));
             continue;
         };
         let ms = ms.min(BURN_MAX_MS);
@@ -97,11 +110,13 @@ pub async fn cutdown_task() {
             [u32::from(attempt), rule as u32, u32::from(ms), u32::from(before.unwrap_or(0))],
         ));
         beat_wait(Task::Cutdown, Phase::Burn, u32::from(ms));
+        // The burn holds the executor: nothing else should draw from the
+        // cell meanwhile anyway, and its length is counted in core cycles.
         gate_on();
-        Timer::after_millis(u64::from(ms) / 2).await;
+        spin_ms(u32::from(ms) / 2);
         // The rail under load, halfway through.
-        let during = crate::battery::read_mv().await;
-        Timer::after_millis(u64::from(ms) - u64::from(ms) / 2).await;
+        let during = crate::battery::read_mv_now();
+        spin_ms(u32::from(ms) - u32::from(ms) / 2);
         gate_off();
         crate::crumb::update(|c| c.flags &= !FLAG_BURNING);
         crate::log::post(Event::new(
@@ -109,6 +124,7 @@ pub async fn cutdown_task() {
             boyant_proto::cutdown::Event::BurnDone as u16,
             [u32::from(attempt), u32::from(during.unwrap_or(0)), 0, 0],
         ));
-        BURN_DONE.signal(());
+        BURN_DONE.signal((id, ()));
+        Timer::after_millis(1).await;
     }
 }

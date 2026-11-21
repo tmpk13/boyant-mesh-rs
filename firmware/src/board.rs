@@ -14,7 +14,15 @@
 //!    the one running, and that would erase it.
 //! 5. The LSE is started and given three seconds. Embassy waits for it
 //!    without a bound, so a crystal that never starts would hang the boot;
-//!    here a dead crystal is a logged fault and the LSI takes over.
+//!    here a dead crystal is a logged fault and the LSI takes over. A
+//!    crystal the clock security system saw fail (LSECSSD, kept through
+//!    every reset but a power-on), or one running when the watchdog's
+//!    warning stage last reset the board - the stop of Embassy's time that
+//!    a dead LSE causes - is not trusted again: the LSI takes over.
+//!
+//! The RTC, which runs the warning stage, is clocked from the LSI like the
+//! IWDG, and only LPTIM1 (Embassy's time) from the LSE: a crystal that
+//! stops can freeze Embassy's timers but not the stage that notices.
 
 use boyant_proto::crumb::{Crumb, WORDS};
 use boyant_proto::reset::{csr, Cause};
@@ -28,6 +36,9 @@ pub struct Early {
     pub csr: u32,
     pub crumb: Option<Crumb>,
     pub lse: bool,
+    /// The LSE was distrusted: seen failing by the CSS, or running when
+    /// the warning stage reset the board.
+    pub lse_distrusted: bool,
     pub optr: u32,
 }
 
@@ -54,20 +65,40 @@ pub fn early() -> Early {
     let cause = Cause::from_csr(csr_value);
 
     // 4. The crumb. The backup registers need the RTC APB clock and write
-    // access to the backup domain.
+    // access to the backup domain. The warning stage's RTC countdown, which
+    // runs through a system reset, is stopped until the monitor arms it.
     pac::RCC.apb1enr1().modify(|w| w.set_rtcapben(true));
     pac::PWR.cr1().modify(|w| w.set_dbp(true));
+    crate::watchdog::disarm_early();
     let crumb = crate::crumb::read();
 
-    // 5. The LSE, bounded.
-    let lse = start_lse();
+    // 5. The LSE, bounded, unless it is distrusted.
+    let warned = crumb.is_some_and(|c| c.reason == boyant_proto::crumb::Reason::Warning);
+    let css_failed = pac::RCC.bdcr().read().lsecssd();
+    let lse_distrusted = warned || css_failed;
+    let lse = if lse_distrusted {
+        pac::RCC.bdcr().modify(|w| w.set_lseon(false));
+        false
+    } else {
+        start_lse()
+    };
 
     Early {
         cause,
         csr: csr_value,
         crumb,
         lse,
+        lse_distrusted,
         optr: pac::FLASH.optr().read().0,
+    }
+}
+
+/// Turn on the LSE's clock security system once Embassy has the clocks:
+/// RM0461 section 6.2.11 wants the LSE and the LSI ready and the RTC clock
+/// selected first. A failure sets LSECSSD, which the next boot reads.
+pub fn enable_lse_css(e: &Early) {
+    if e.lse {
+        pac::RCC.bdcr().modify(|w| w.set_lsecsson(true));
     }
 }
 
@@ -98,23 +129,23 @@ fn start_lse() -> bool {
 /// Embassy's configuration: MSI at 48 MHz for the core; HSI16 for the UART
 /// kernel clocks (started here explicitly: the earlier Wio-E5 firmware hung
 /// on a UART whose HSI16 kernel clock was selected but never turned on);
-/// the LSE, or the LSI without it, for the RTC and LPTIM1, which is
-/// Embassy's time driver and the only timer that runs in Stop2.
+/// the LSE, or the LSI without it, for LPTIM1, which is Embassy's time
+/// driver and the only timer that runs in Stop2; the LSI for the RTC.
 pub fn config(e: &Early) -> embassy_stm32::Config {
     let mut c = embassy_stm32::Config::default();
     c.rcc.msi = Some(MSIRange::RANGE48M);
     c.rcc.sys = Sysclk::MSI;
     c.rcc.hsi = true;
-    c.rcc.ls = if e.lse {
-        let mut ls = LsConfig::default_lse();
-        if let Some(lse) = ls.lse.as_mut() {
-            // LPTIM1 runs on it, not only the RTC.
+    // The RTC on the LSI always; the LSE, when trusted, for LPTIM1 only.
+    let mut ls = LsConfig::default_lsi();
+    if e.lse {
+        let mut with_lse = LsConfig::default_lse();
+        if let Some(lse) = with_lse.lse.as_mut() {
             lse.peripherals_clocked = true;
         }
-        ls
-    } else {
-        LsConfig::default_lsi()
-    };
+        ls.lse = with_lse.lse;
+    }
+    c.rcc.ls = ls;
     c.rcc.mux.lptim1sel = if e.lse {
         rcc::mux::Lptimsel::LSE
     } else {

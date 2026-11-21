@@ -80,20 +80,29 @@ pub fn fill_tasks(c: &mut Crumb, sup: &Supervisor, now: u32) {
 
 #[embassy_executor::task]
 pub async fn monitor(mut ring: LogRing) {
-    crate::watchdog::start_warning();
+    let mut rtc_ok = crate::watchdog::start_warning();
+    if !rtc_ok {
+        crate::shared::fault_detail(boyant_proto::health::Fault::Lse, 0x10);
+    }
     loop {
         Timer::after_millis(u64::from(MONITOR_PERIOD_MS)).await;
         let now = now_ms();
         let sup = snapshot();
         match sup.check(now) {
             Verdict::Alive => {
-                crate::watchdog::feed_and_rearm();
-                crate::crumb::update(|c| {
-                    if c.reason == Reason::Snapshot || c.reason == Reason::Commanded {
-                        c.reason = Reason::Snapshot;
+                // A countdown the RTC did not take is a warning stage that
+                // may fire on a healthy board, or not at all: count it once.
+                let armed = crate::watchdog::feed_and_rearm();
+                if armed != rtc_ok {
+                    rtc_ok = armed;
+                    if !armed {
+                        crate::shared::fault_detail(boyant_proto::health::Fault::Lse, 0x11);
                     }
-                    fill_tasks(c, &sup, now);
-                });
+                }
+                // The snapshot keeps a reason written for a reset that is on
+                // its way (a commanded one): only a plain snapshot is
+                // refreshed.
+                crate::crumb::update(|c| fill_tasks(c, &sup, now));
                 ring.drain(uptime_s(), PER_PERIOD);
             }
             Verdict::Stalled(st) => {

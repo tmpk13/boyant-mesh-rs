@@ -35,6 +35,16 @@ pub async fn read_mv() -> Option<u16> {
     power::vdda_mv(cal, raw)
 }
 
+/// The cell now, without waiting: `None` while another task holds the ADC.
+/// For the burn, which holds the executor.
+pub fn read_mv_now() -> Option<u16> {
+    let mut g = ADC.try_lock().ok()?;
+    let p = g.as_mut()?;
+    let cal = p.vrefint.calibrated_value();
+    let raw = p.adc.blocking_read(&mut p.vrefint, SampleTime::CYCLES160_5);
+    power::vdda_mv(cal, raw)
+}
+
 /// The divider's raw 12-bit code, for the bench check.
 pub async fn read_vsense_raw() -> Option<u16> {
     let mut g = ADC.lock().await;

@@ -68,7 +68,15 @@ fn packets(which: Downlink) -> heapless::Vec<altos::Packet, 4> {
         serial: cfg.serial,
         tick: altos::tick_from_ms(now_ms()),
     };
-    let f = fix.unwrap_or_default();
+    // A fix older than two flight wakes (or a minute, whichever is longer)
+    // goes down as no fix: a silent receiver must not repeat the last
+    // position as current. The coordinates stay, for whoever is looking.
+    let max_age_s = (wake_s * 2).max(60);
+    let mut f = fix.unwrap_or_default();
+    if crate::monitor::uptime_s().saturating_sub(f.at_s) > max_age_s {
+        f.valid = false;
+        f.sats_used = 0;
+    }
     let (year, month, day, hour, minute, second) = f.utc.unwrap_or((2000, 0, 0, 0, 0, 0));
     let loc = Location {
         header,
@@ -176,17 +184,21 @@ async fn cw_then_idle(radio: &mut Radio1) -> ! {
         defmt::warn!("cw test: no callsign, not transmitting");
     } else {
         for _ in 0..9 {
-            beat_wait(Task::Downlink, Phase::Transmit, 60_000);
+            beat_wait(Task::Downlink, Phase::Transmit, 65_000);
+            // The carrier holds the radio token like any transmission.
+            if !shared::take_token(Radio::Cc1200, 5_000).await {
+                continue;
+            }
             if let Err(e) = radio.cw_test(55_000).await {
                 count(&e);
             }
+            shared::release_token(Radio::Cc1200);
         }
         defmt::info!("cw test: done");
     }
     loop {
-        beat_wait(Task::Downlink, Phase::Wait, 24 * 3_600_000);
-        DOWNLINK_JOB.wait().await;
-        DOWNLINK_DONE.signal(());
+        let (id, _) = shared::next_job(Task::Downlink, &DOWNLINK_JOB).await;
+        DOWNLINK_DONE.signal((id, ()));
     }
 }
 
@@ -204,9 +216,8 @@ pub async fn downlink_task(spi: Bus, rst: Output<'static>, irq: Irq) {
         // Unreachable with a valid config: answer every job so the
         // scheduler moves on.
         loop {
-            beat_wait(Task::Downlink, Phase::Wait, 24 * 3_600_000);
-            DOWNLINK_JOB.wait().await;
-            DOWNLINK_DONE.signal(());
+            let (id, _) = shared::next_job(Task::Downlink, &DOWNLINK_JOB).await;
+            DOWNLINK_DONE.signal((id, ()));
         }
     };
     let mut up = bring_up(&mut radio).await;
@@ -214,8 +225,7 @@ pub async fn downlink_task(spi: Bus, rst: Output<'static>, irq: Irq) {
     cw_then_idle(&mut radio).await;
 
     loop {
-        beat_wait(Task::Downlink, Phase::Wait, 24 * 3_600_000);
-        let job = DOWNLINK_JOB.wait().await;
+        let (id, job) = shared::next_job(Task::Downlink, &DOWNLINK_JOB).await;
         if !up || shared::with(|s| radio_config(&s.cfg)) != radio.config() {
             up = bring_up(&mut radio).await;
         }
@@ -242,16 +252,27 @@ pub async fn downlink_task(spi: Bus, rst: Output<'static>, irq: Irq) {
             }
         }
         if up && job.listen_ms != 0 {
-            beat_wait(Task::Downlink, Phase::Receive, u32::from(job.listen_ms));
-            match radio.receive(u32::from(job.listen_ms)).await {
-                Ok(Some(pkt)) if pkt.crc_ok => crate::cutdown::check_frame(&pkt.data),
-                Ok(_) => {}
-                Err(e) => {
-                    count(&e);
-                    up = false;
+            // The whole window: another station's packet on the channel
+            // must not take the wake's only chance at a command.
+            let end = embassy_time::Instant::now() + Duration::from_millis(u64::from(job.listen_ms));
+            loop {
+                let left = end.saturating_duration_since(embassy_time::Instant::now()).as_millis() as u32;
+                if left < 20 {
+                    break;
+                }
+                beat_wait(Task::Downlink, Phase::Receive, left);
+                match radio.receive(left).await {
+                    Ok(Some(pkt)) if pkt.crc_ok => crate::cutdown::check_frame(&pkt.data),
+                    Ok(Some(_)) => {}
+                    Ok(None) => break,
+                    Err(e) => {
+                        count(&e);
+                        up = false;
+                        break;
+                    }
                 }
             }
         }
-        DOWNLINK_DONE.signal(());
+        DOWNLINK_DONE.signal((id, ()));
     }
 }
