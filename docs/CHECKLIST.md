@@ -41,8 +41,9 @@ task that does it or checks it. The bench steps of [PLAN.md](../PLAN.md)
    companion channels (`mise run telem` decodes a capture). The status
    line on `DBG_TX` prints one line per wake.
 5. **Command link.** Sign a ping with `mise run sign <keyfile> <serial>
-   <counter> ping`, send the mesh payload from a ground mesh node to the
-   balloon's mesh address, and watch the configuration packet: AltosUI's
+   <counter> ping`, send the mesh payload from a ground mesh node (a
+   second board flashed with `mise run ground`, handed the payload with
+   `mise run uplink <hex>`), and watch the configuration packet: AltosUI's
    flight log size field becomes the counter. Then arm and disarm the
    cutdown, never fire.
 6. **Ground mode is expensive** (about 670 mAh a day): if launch is more
