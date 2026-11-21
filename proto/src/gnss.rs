@@ -1,0 +1,1 @@
+//! GNSS formats. Being written.

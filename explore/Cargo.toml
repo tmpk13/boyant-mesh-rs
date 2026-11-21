@@ -1,0 +1,13 @@
+[package]
+name = "midair-explore"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Exhaustive state-space exploration: every reachable state of a model, every invariant checked, the shortest trace to any violation"
+
+# Copied from telemetry-in-midair-rs at 0769bfb (explore/, MIT, Copyright
+# (c) 2026 tmpk13); that commit is not on its public remote, so a git
+# dependency cannot reach it. NOTES.md, "The explorer", has the reason.
+# Host only, and deliberately dependency-free.
+[dependencies]

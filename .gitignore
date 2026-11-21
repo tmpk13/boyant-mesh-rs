@@ -25,3 +25,6 @@ rustc-ice-*.txt
 
 # AltOS reference checkout (GPL, never committed), from `mise run fetch-altos`
 /ref/altos-*/
+
+# Host tool outputs: SWD dumps and generated config images
+/dumps/

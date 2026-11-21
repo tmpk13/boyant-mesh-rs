@@ -1,0 +1,15 @@
+[package]
+name = "boyant-sensors"
+description = "SCD40, BME688, AS3935 and BMV080 drivers over embedded-hal-async I2C, tested on the host against fake devices"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+defmt = ["dep:defmt"]
+
+[dependencies]
+defmt = { workspace = true, optional = true }
+embedded-hal.workspace = true
+embedded-hal-async.workspace = true

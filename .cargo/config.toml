@@ -1,0 +1,6 @@
+# The Wio-E5's STM32WLE5JC: Cortex-M4 without an FPU, so soft float.
+[target.thumbv7em-none-eabi]
+runner = "probe-rs run --chip STM32WLE5JCIx --connect-under-reset"
+
+[env]
+DEFMT_LOG = "info"

@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = ["explore", "proto", "cc1200", "sensors", "tools", "firmware"]
+# The firmware builds only for thumbv7em-none-eabi (`mise run build`); a
+# bare `cargo test` or `cargo build` covers everything that runs on the host.
+default-members = ["explore", "proto", "cc1200", "sensors", "tools"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+publish = false
+
+[workspace.dependencies]
+boyant-proto = { path = "proto" }
+boyant-cc1200 = { path = "cc1200" }
+boyant-sensors = { path = "sensors" }
+midair-explore = { path = "explore" }
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"
+defmt = "1.0.1"
+heapless = "0.9"
+
+# The state-space walks visit hundreds of thousands of states; unoptimized
+# they take minutes instead of seconds.
+[profile.dev.package.midair-explore]
+opt-level = 3
+[profile.dev.package.boyant-proto]
+opt-level = 1
+
+# The firmware's profile. Overflow checks stay on: an overflow is a panic,
+# and a panic writes down where it happened and resets, which beats flying
+# on a wrapped number.
+[profile.release]
+codegen-units = 1
+debug = 2
+incremental = false
+lto = "fat"
+opt-level = "s"
+overflow-checks = true

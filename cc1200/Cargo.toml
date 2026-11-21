@@ -1,0 +1,18 @@
+[package]
+name = "boyant-cc1200"
+description = "CC1200 driver over embedded-hal-async SPI, ported from AltOS 1.9.22 with every wait bounded"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+defmt = ["dep:defmt"]
+
+[dependencies]
+defmt = { workspace = true, optional = true }
+embedded-hal.workspace = true
+embedded-hal-async.workspace = true
+
+[dev-dependencies]
+midair-explore.workspace = true

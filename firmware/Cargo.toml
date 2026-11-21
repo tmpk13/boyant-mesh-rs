@@ -1,0 +1,36 @@
+[package]
+name = "boyant-firmware"
+description = "Embassy firmware for the cc1200-balloon-v1 board's Wio-E5 (STM32WLE5JC)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "boyant"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+boyant-proto = { workspace = true, features = ["defmt"] }
+boyant-cc1200 = { workspace = true, features = ["defmt"] }
+boyant-sensors = { workspace = true, features = ["defmt"] }
+
+# The STM32-specific executor runs low_power::sleep() in its idle loop, which
+# enters Stop2 when no peripheral holds the clocks. LPTIM1 is the only
+# timer that runs in Stop2 (DS13105 section 3.23.3), so it is the time driver.
+embassy-stm32 = { version = "0.6.0", features = ["defmt", "stm32wle5jc", "rt", "exti", "unstable-pac", "time-driver-lptim1", "executor-thread"] }
+embassy-executor = { version = "0.10.0", features = ["defmt"] }
+embassy-time = { version = "0.5.1", features = ["defmt", "tick-hz-32_768"] }
+embassy-sync = { version = "0.8.0", features = ["defmt"] }
+embassy-futures = "0.1.2"
+
+cortex-m = { version = "0.7.7", features = ["critical-section-single-core", "inline-asm"] }
+cortex-m-rt = "0.7.5"
+defmt = { workspace = true }
+defmt-rtt = "1.1"
+embedded-hal = { workspace = true }
+embedded-hal-async = { workspace = true }
+heapless = { workspace = true }
+static_cell = "2.1"
