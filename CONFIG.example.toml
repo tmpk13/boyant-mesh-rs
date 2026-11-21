@@ -72,6 +72,11 @@ as3935_listen = false
 # Send AltOS's direction-finding tone after each landed beacon.
 rdf_landed = true
 
+# Stored mode: seconds between command listens on the CC1200, which never
+# transmits there. 0 never: a power cycle is then the only way out.
+# Range 0 to 21600.
+stored_listen_s = 600
+
 # Climb rate that counts as climbing, cm/s.
 # Range 10 to 2000.
 climb_cms = 150

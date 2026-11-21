@@ -263,6 +263,8 @@ keys! {
         "Keep the AS3935 listening for lightning between wakes (about 60 uA).";
     28 rdf_landed: bool = true, 0, 1,
         "Send AltOS's direction-finding tone after each landed beacon.";
+    29 stored_listen_s: u16 = 600, 0, 21_600,
+        "Stored mode: seconds between command listens on the CC1200, which never transmits there. 0 never: a power cycle is then the only way out.";
     // -- mode thresholds
     30 climb_cms: u16 = 150, 10, 2_000,
         "Climb rate that counts as climbing, cm/s.";
