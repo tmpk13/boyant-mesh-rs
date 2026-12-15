@@ -1,5 +1,6 @@
 //! Host tools for the cc1200-balloon firmware: read what the board wrote
-//! about itself, write it a config or a key, and decode its telemetry.
+//! about itself, write it a config or a key, decode its telemetry, and
+//! measure its CW carrier from an RTL-SDR capture.
 //! The mise tasks wrap these; `boyant help` lists them.
 
 use std::fmt::Write as _;
@@ -17,6 +18,7 @@ use boyant_proto::optbytes;
 use boyant_proto::reset::Cause;
 use boyant_proto::supervise::{Phase, Task};
 
+mod carrier;
 mod sign;
 mod telem;
 
@@ -39,6 +41,10 @@ usage: boyant <command> [args]
                                       a signed command frame, in hex, for a mesh node or a
                                       CC1200 transmitter to send; commands: ping, arm, fire,
                                       disarm, reset, mode <wire>, set <key> <value>
+  carrier-tune [<toml>]               the RTL-SDR tuning, Hz, for measuring the CW carrier
+  carrier <capture> <rate_hz> [<toml>]
+                                      measure the CW carrier in an rtl_sdr capture tuned there
+                                      and print the cc1200_cal that corrects it
 
 A dump is either probe-rs read's text output (hex words) or raw bytes.";
 
@@ -71,6 +77,8 @@ fn main() -> ExitCode {
         Some("size") => arg(1).ok_or("size needs an ELF file".into()).and_then(cmd_size),
         Some("telem") => arg(1).ok_or("telem needs a capture file".into()).and_then(telem::run),
         Some("sign") => sign::run(&args[1..]),
+        Some("carrier-tune") => carrier::run_tune(arg(1)),
+        Some("carrier") => carrier::run(&args[1..]),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

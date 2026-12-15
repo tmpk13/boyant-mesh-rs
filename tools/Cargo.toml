@@ -1,6 +1,6 @@
 [package]
 name = "boyant-tools"
-description = "Host tools: decode the event log and the crumb from an SWD read, write a config, decode AltOS telemetry"
+description = "Host tools: decode the event log and the crumb from an SWD read, write a config, decode AltOS telemetry, measure the CW carrier"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

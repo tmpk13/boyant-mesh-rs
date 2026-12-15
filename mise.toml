@@ -1,6 +1,8 @@
 [tools]
 "cargo:probe-rs-tools" = "0.31.0"
 "cargo:defmt-print" = "1.2.0"
+# The rtl-sdr utilities for the RTL-SDR receiver come from conda-forge through pixi.toml.
+pixi = "0.66.0"
 
 [env]
 CHIP = "STM32WLE5JCIx"
@@ -148,6 +150,40 @@ bytes=$(echo "${usage_hex}" | sed 's/../0x& /g')
 probe-rs write --chip "$CHIP" b8 0x2000FF01 $bytes
 probe-rs write --chip "$CHIP" b8 0x2000FF00 0xa5
 '''
+
+[tasks.sdr-access]
+description = "Once per machine, needs sudo: install the rtl-sdr udev rules so the RTL-SDR opens without root (members of plugdev)"
+run = """
+set -e
+pixi install
+sudo install -m 644 .pixi/envs/default/lib/udev/rules.d/rtl-sdr.rules /etc/udev/rules.d/60-rtl-sdr.rules
+sudo udevadm control --reload-rules
+sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=0bda
+"""
+
+[tasks.sdr-check]
+description = "Turn the RTL-SDR's bias tee off and stream from it for five seconds, reporting any lost samples"
+run = """
+set -e
+pixi run rtl_biast -b 0
+timeout -s INT 5 pixi run rtl_test -s 1024000 || true
+"""
+
+[tasks.sdr-cw]
+description = "With the cw build transmitting into the RTL-SDR through 50-60 dB of attenuation: measure the carrier and print the cc1200_cal that corrects it"
+usage = '''
+flag "--gain <db>" default="1" help="Tuner gain, dB; the carrier arrives strong, so keep it low (0 means automatic)"
+flag "--ppm <ppm>" default="0" help="The receiver's own frequency error, ppm, if known"
+'''
+run = """
+set -e
+mkdir -p dumps
+cfg=config.toml; [ -f "$cfg" ] || cfg=
+tune=$(cargo run -q -p boyant-tools -- carrier-tune $cfg)
+pixi run rtl_biast -b 0
+pixi run rtl_sdr -f "$tune" -s 1024000 -g "${usage_gain}" -p "${usage_ppm}" -n 2048000 dumps/cw.iq
+cargo run -q -p boyant-tools -- carrier dumps/cw.iq 1024000 $cfg
+"""
 
 [tasks.fetch-altos]
 description = "Clone AltOS 1.9.22 (the CC1200 reference the driver is ported from) into ref/altos-1.9.22 over git:// and check its commit"

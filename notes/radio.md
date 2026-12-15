@@ -107,3 +107,34 @@ the bench could confirm. `boyant sign` (`mise run sign`) builds the frames
 on the ground. There is no acknowledgment packet: the configuration packet
 carries the last accepted counter in its flight-log-size field, which a
 TeleGPS does not use and AltosUI shows.
+
+## Measuring the carrier with an RTL-SDR
+
+`mise run sdr-cw` measures the `cw` build's carrier with an RTL-SDR Blog
+V4 cabled to the board.
+
+- **Attenuation: 50-60 dB of 50-ohm coaxial pads**, the larger one at the
+  board. The CC1200 sends up to +14 dBm; the RTL-SDR survives about +10
+  dBm, and its 8-bit ADC and mixer overload well before that: above about
+  -30 dBm in, spurs and intermodulation appear even at the lowest gain. 50
+  dB puts the carrier at -36 dBm, 60 dB at -46 dBm. The pads also give
+  the CC1200 its 50-ohm load; never key it into nothing.
+- **Bias tee off.** The V4 can put 4.5 V on its center pin; the tasks run
+  `rtl_biast -b 0` first. Behind the pads only about 15 mV of it reaches
+  the board, but a dongle cabled straight to the board would put all of
+  it into the matching network. A meter across the SMA (center to shell,
+  dongle plugged in) shows the state.
+- **Gain low and fixed.** `rtl_sdr -g 0` means automatic gain, which
+  hides overload; the task asks for 1 dB (the tuner's nearest step). The
+  tool reports the fraction of samples at the ADC's rails: above 0.1 % the
+  receiver is clipping.
+- **Tuned 100 kHz below the carrier**, away from the RTL2832's DC spike.
+- **The receiver's clock limits the answer.** The V4's TCXO is specified
+  to 1 ppm, about 435 Hz at 434.550 MHz, about six steps of `cc1200_cal`
+  (one step is about 76 Hz). If the dongle's error is known from a
+  reference, pass it as `--ppm`.
+- **The tools come from conda-forge through pixi** (`pixi.toml`), not
+  apt: rtl-sdr 2.0.3 knows the V4 and detaches the kernel's DVB-T driver
+  itself, so no module blacklist is needed. Opening the USB device without
+  root needs the package's udev rules (`mise run sdr-access`, once per
+  machine), which give it to the `plugdev` group.

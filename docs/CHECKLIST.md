@@ -15,8 +15,10 @@ task that does it or checks it. The bench steps of [PLAN.md](../PLAN.md)
    names the reset cause, the crumb and the mode. `mise run run` connects
    under reset, so the probe needs NRST wired.
 4. **Calibrate the CC1200**: `mise run cw` with a callsign in the config,
-   measure the carrier, compute the calibration as AltOS does
-   (`cal * 434550 / measured_khz`), set `cc1200_cal`. The CW build stops
+   then `mise run sdr-cw` with the RTL-SDR cabled through 50-60 dB of
+   attenuation ([notes/radio.md](../notes/radio.md#measuring-the-carrier-with-an-rtl-sdr)).
+   It prints the calibration as AltOS computes it
+   (`cal * 434550 / measured_khz`); set `cc1200_cal`. The CW build stops
    after nine minutes.
 5. **Write the cutdown key**: 32 hex digits in a file outside the repo,
    `mise run key-write <file>`. Keep the file with the ground station's

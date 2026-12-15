@@ -28,3 +28,6 @@ rustc-ice-*.txt
 
 # Host tool outputs: SWD dumps and generated config images
 /dumps/
+
+# The pixi environment (pixi.toml; pixi.lock is committed)
+/.pixi/
