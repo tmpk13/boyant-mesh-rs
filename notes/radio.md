@@ -162,5 +162,10 @@ AltOS's convolutional code and interleaver on the receive side.
   shortest symbol runs off before the full swing, so expect a figure a
   little under the configured 20.5 kHz; a figure near half or double it
   means another rate or a wrong DEVIATION_M.
+- **A downlink is four packets 18 ms apart** (16.3 ms each), one per
+  AltOS telemetry type, so the intervals read 0.02 s three times and then
+  the wake period (8.5 s in ground mode: 5 s asleep plus the GNSS session).
+- **The per-packet offset scatters by about 1 kHz:** each packet's coded
+  bits are not exactly balanced between the two tones.
 - **The offset is the calibration's error plus the dongle's,** as for the
   CW carrier; the CW measurement is the precise one.

@@ -124,7 +124,10 @@ it is awake: in Stop the flash is powered down, and OpenOCD reports
 low always works, so the tasks that read or write the board connect
 under reset (probe-rs `--connect-under-reset`, OpenOCD
 `reset_config srst_only srst_nogate connect_assert_srst`). This reboots
-the board; probe-rs lets the core run again when it detaches. The
+the board. After a read probe-rs lets the core run again when it
+detaches, but `probe-rs download` leaves it halted at a breakpoint in its
+flash loader in RAM (near 0x20000000), so `config-write` and `key-write`
+end with `probe-rs reset`. The
 exceptions are `mise run attach` and `mise run uplink`, which must not
 reset a running board.
 

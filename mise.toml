@@ -78,6 +78,7 @@ mkdir -p dumps
 probe-rs read --chip "$CHIP" --connect-under-reset b32 0x08036000 1024 > dumps/config-pages.txt
 cargo run -q -p boyant-tools -- config-image config.toml dumps/config-pages.txt dumps/config-page.bin dumps/config-page.addr
 probe-rs download --chip "$CHIP" --connect-under-reset --binary-format bin --base-address "$(cat dumps/config-page.addr)" --verify dumps/config-page.bin
+probe-rs reset --chip "$CHIP"
 """
 
 [tasks.key-write]
@@ -89,6 +90,7 @@ mkdir -p dumps
 probe-rs read --chip "$CHIP" --connect-under-reset b32 0x08037000 1024 > dumps/key-pages.txt
 cargo run -q -p boyant-tools -- key-image "${usage_keyfile}" dumps/key-pages.txt dumps/key-page.bin dumps/key-page.addr
 probe-rs download --chip "$CHIP" --connect-under-reset --binary-format bin --base-address "$(cat dumps/key-page.addr)" --verify dumps/key-page.bin
+probe-rs reset --chip "$CHIP"
 """
 
 [tasks.unlock]
