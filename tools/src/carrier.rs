@@ -140,21 +140,46 @@ fn load_config(toml: Option<&str>) -> Config {
     }
 }
 
-/// `carrier-tune [<toml>]`: the frequency, in Hz, to tune the receiver to.
-pub fn run_tune(toml: Option<&str>) -> Result<(), String> {
-    let cfg = load_config(toml);
-    println!("{}", cfg.cc1200_freq_khz * 1000 - TUNE_OFFSET_HZ);
+/// Split `--freq-khz <khz>` out of `args`: the positional arguments, and
+/// the frequency it gives, which stands in for the config's
+/// `cc1200_freq_khz` (the `cw-2m` build's 144.390 MHz is outside the
+/// config's range).
+pub fn split_freq(args: &[String]) -> Result<(Vec<String>, Option<u32>), String> {
+    let mut rest = Vec::new();
+    let mut freq = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == "--freq-khz" {
+            let v = it.next().ok_or("--freq-khz needs a value")?;
+            freq = Some(v.parse().map_err(|_| format!("bad --freq-khz {v}"))?);
+        } else {
+            rest.push(a.clone());
+        }
+    }
+    Ok((rest, freq))
+}
+
+/// `carrier-tune [<toml>] [--freq-khz <khz>]`: the frequency, in Hz, to
+/// tune the receiver to.
+pub fn run_tune(args: &[String]) -> Result<(), String> {
+    let (rest, freq) = split_freq(args)?;
+    let cfg = load_config(rest.first().map(String::as_str));
+    println!("{}", freq.unwrap_or(cfg.cc1200_freq_khz) * 1000 - TUNE_OFFSET_HZ);
     Ok(())
 }
 
-/// `carrier <capture> <rate_hz> [<toml>]`: measure the carrier in a capture
-/// tuned by `carrier-tune` and print the calibration.
+/// `carrier <capture> <rate_hz> [<toml>] [--freq-khz <khz>]`: measure the
+/// carrier in a capture tuned by `carrier-tune` and print the calibration.
 pub fn run(args: &[String]) -> Result<(), String> {
+    let (args, freq) = split_freq(args)?;
     let (Some(path), Some(rate)) = (args.first(), args.get(1)) else {
-        return Err("carrier needs <capture> <rate_hz> [<toml>]".into());
+        return Err("carrier needs <capture> <rate_hz> [<toml>] [--freq-khz <khz>]".into());
     };
     let rate: f64 = rate.parse().map_err(|_| format!("bad sample rate {rate}"))?;
-    let cfg = load_config(args.get(2).map(String::as_str));
+    let mut cfg = load_config(args.get(2).map(String::as_str));
+    if let Some(f) = freq {
+        cfg.cc1200_freq_khz = f;
+    }
     let iq = fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let m = measure(&iq, rate)?;
 
@@ -167,6 +192,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     println!("error        {:+.0} Hz ({:+.2} ppm)", error, error / commanded * 1e6);
     println!("snr          {:.1} dB", m.snr_db);
     println!("clipped      {:.3} %", m.clipped * 100.0);
+    // new_cal scales the word by the measured error, which holds in any
+    // band: the word sets the VCO, and every band divides the VCO.
     println!("cc1200_cal   {} now, {} measured", cfg.cc1200_cal, new_cal(cfg.cc1200_cal, commanded, measured));
 
     if m.clipped > 0.001 {
@@ -226,6 +253,18 @@ mod tests {
     #[test]
     fn rejects_a_short_capture() {
         assert!(measure(&[127; 2 * FFT_LEN], 1_024_000.0).is_err());
+    }
+
+    #[test]
+    fn freq_override_comes_out_of_the_arguments() {
+        let args: Vec<String> = ["cap.iq", "--freq-khz", "144390", "1024000", "c.toml"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let (rest, freq) = split_freq(&args).unwrap();
+        assert_eq!(rest, ["cap.iq", "1024000", "c.toml"]);
+        assert_eq!(freq, Some(144_390));
+        assert!(split_freq(&["--freq-khz".to_string()]).is_err());
     }
 
     #[test]

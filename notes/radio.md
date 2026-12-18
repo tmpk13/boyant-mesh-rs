@@ -169,3 +169,26 @@ AltOS's convolutional code and interleaver on the receive side.
   bits are not exactly balanced between the two tones.
 - **The offset is the calibration's error plus the dongle's,** as for the
   CW carrier; the CW measurement is the precise one.
+
+## The 2 m band (136.7 to 160 MHz)
+
+The CC1200 can also tune 136.7 to 160 MHz (FS_CFG.FSD_BANDSELECT 1011, LO
+divider 24, SWRU346B). The data sheet lists the band, as 137 to 158.3 MHz,
+only under "possible support" (SWRS123D section 4.5): TI does not
+characterize it. AltOS never uses it. The FREQ word sets the VCO, and the
+carrier is the VCO over the LO divider, so the word for 144.390 MHz at
+divider 24 is the word for 433.170 MHz at divider 8: the calibration
+measured at 434.550 MHz carries over unchanged. On the bench board the
+`cw-2m` build (`mise run cw-2m`) put its carrier at 144.389996 MHz, 4 Hz
+off, with the 434.550 MHz calibration.
+
+The board's matching network is built for 434 MHz and does not filter the
+2 m harmonics: measured with the RTL-SDR at one gain, the second harmonic
+(288.78 MHz) was about 11 dB and the third (433.17 MHz) about 14 dB below
+the carrier (a few dB of uncertainty, since the tuner's gain varies with
+frequency). The amateur rules (47 CFR 97.307(e)) want spurious emissions
+at least 40 dB below the carrier for 2 m transmitters under 25 W. So 2 m
+from this board needs a 2 m matching network and low-pass filter first;
+until then it is for a shielded box only, which is why the config's
+frequency range stays at 420 to 450 MHz and only the `cw-2m` build reaches
+2 m.

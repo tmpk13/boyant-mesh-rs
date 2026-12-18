@@ -118,7 +118,8 @@ impl Power {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct RadioConfig {
-    /// Carrier frequency, kHz, in the 410 to 480 MHz band FS_CFG selects.
+    /// Carrier frequency, kHz, in one of the bands [`RadioConfig::band`]
+    /// knows: 410 to 480 MHz, or 136.7 to 160 MHz.
     pub freq_khz: u32,
     /// The board's calibration: the frequency word that puts the carrier
     /// on 434.550 MHz, measured from a CW carrier. TeleMini v3 ships
@@ -139,19 +140,39 @@ impl RadioConfig {
     };
 
     /// The lowest and highest carrier the 410-480 MHz band setting allows
-    /// (`ao_cc1200_CC1200.h:66-68`, SWRU346B FS_CFG).
+    /// (`ao_cc1200_CC1200.h:66-68`, SWRU346B FS_CFG), the band AltOS uses.
     pub const MIN_FREQ_KHZ: u32 = 410_000;
     pub const MAX_FREQ_KHZ: u32 = 480_000;
+    /// The 136.7 to 160 MHz band (SWRU346B FS_CFG), which holds the 2 m
+    /// amateur band. The data sheet lists it, as 137 to 158.3 MHz, among
+    /// the bands it gives "possible support" for (SWRS123D section 4.5):
+    /// TI does not characterize the chip there.
+    pub const MIN_2M_KHZ: u32 = 136_700;
+    pub const MAX_2M_KHZ: u32 = 160_000;
+
+    /// FS_CFG.FSD_BANDSELECT for this frequency and its LO divider as a
+    /// multiple of the 410-480 MHz band's (8), or `None` outside both
+    /// bands. The carrier is the VCO divided by the LO divider, and the
+    /// VCO is the FREQ word times the crystal over 2^16 (SWRU346B section
+    /// 9.12), so a word for `f` at divider 24 is the word for `3 f` at
+    /// divider 8: the calibration measured at 434.550 MHz carries over.
+    pub const fn band(&self) -> Option<(u8, u32)> {
+        if self.freq_khz >= Self::MIN_FREQ_KHZ && self.freq_khz <= Self::MAX_FREQ_KHZ {
+            Some((fs_cfg::FSD_BANDSELECT_410_480, 1))
+        } else if self.freq_khz >= Self::MIN_2M_KHZ && self.freq_khz <= Self::MAX_2M_KHZ {
+            Some((fs_cfg::FSD_BANDSELECT_136_160, 3))
+        } else {
+            None
+        }
+    }
 
     /// The 24-bit FREQ word for this frequency and calibration, AltOS's
-    /// `ao_freq_to_set` (`kernel/ao_freq.c`, here in `boyant_proto::altos`),
-    /// or `None` when the frequency is outside the band or the word does
-    /// not fit FREQ2..FREQ0.
+    /// `ao_freq_to_set` (`kernel/ao_freq.c`, here in `boyant_proto::altos`)
+    /// scaled by the band's LO divider, or `None` when the frequency is
+    /// outside the bands or the word does not fit FREQ2..FREQ0.
     pub fn freq_word(&self) -> Option<u32> {
-        if self.freq_khz < Self::MIN_FREQ_KHZ || self.freq_khz > Self::MAX_FREQ_KHZ {
-            return None;
-        }
-        let word = boyant_proto::altos::freq_to_set(self.freq_khz, self.cal);
+        let (_, scale) = self.band()?;
+        let word = boyant_proto::altos::freq_to_set(self.freq_khz * scale, self.cal);
         if word == 0 || word > 0x00FF_FFFF {
             return None;
         }
@@ -667,8 +688,13 @@ pub fn mode_writes(from: u16, from_len: u8, to: Mode, rate: Rate, part: PartNumb
 /// FREQ cannot hold.
 pub fn configure_writes(config: &RadioConfig, part: PartNumber) -> Option<Writes<96>> {
     let word = config.freq_word()?;
+    let (band, _) = config.band()?;
     let mut w = Writes::new();
     w.extend(&RADIO_SETUP);
+    // RADIO_SETUP selects AltOS's 410-480 MHz band; another band replaces it.
+    if band != fs_cfg::FSD_BANDSELECT_410_480 {
+        w.push(Reg::FS_CFG, field(1, fs_cfg::LOCK_EN) | field(band, fs_cfg::FSD_BANDSELECT));
+    }
     w.push(Reg::FREQ2, (word >> 16) as u8);
     w.push(Reg::FREQ1, (word >> 8) as u8);
     w.push(Reg::FREQ0, word as u8);
@@ -992,6 +1018,33 @@ mod tests {
             ..RadioConfig::DEFAULT
         };
         assert_eq!(huge.freq_word(), None);
+    }
+
+    #[test]
+    fn the_2m_band_uses_divider_24_and_the_same_calibration() {
+        let aprs = RadioConfig {
+            freq_khz: 144_390,
+            ..RadioConfig::DEFAULT
+        };
+        let (band, scale) = aprs.band().unwrap();
+        assert_eq!((band, scale), (0b1011, 3));
+        // The word for 433.170 MHz at divider 8: 5695717 * 433170 / 434550.
+        assert_eq!(aprs.freq_word(), Some(5_677_629));
+        let w = configure_writes(&aprs, PartNumber::Cc1200).unwrap();
+        assert!(!w.overflowed());
+        let last = w.as_slice().iter().rev().find(|(r, _)| *r == Reg::FS_CFG);
+        // The last FS_CFG write wins: the lock detector and band 1011.
+        assert_eq!(last.map(|&(_, v)| v), Some(0x1b));
+        // 70 cm keeps AltOS's single FS_CFG write.
+        let w = configure_writes(&RadioConfig::DEFAULT, PartNumber::Cc1200).unwrap();
+        assert_eq!(w.as_slice().iter().filter(|(r, _)| *r == Reg::FS_CFG).count(), 1);
+        for (khz, ok) in [(136_699, false), (136_700, true), (160_000, true), (160_001, false), (300_000, false)] {
+            let c = RadioConfig {
+                freq_khz: khz,
+                ..RadioConfig::DEFAULT
+            };
+            assert_eq!(c.freq_word().is_some(), ok, "{khz}");
+        }
     }
 
     #[test]

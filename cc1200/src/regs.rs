@@ -454,6 +454,8 @@ pub mod fs_cfg {
     pub const FSD_BANDSELECT: u8 = 0;
     /// The 410 to 480 MHz band, LO divider 8.
     pub const FSD_BANDSELECT_410_480: u8 = 4;
+    /// The 136.7 to 160 MHz band, LO divider 24 (SWRU346B FS_CFG).
+    pub const FSD_BANDSELECT_136_160: u8 = 0b1011;
 }
 
 /// PKT_CFG2 fields, `ao_cc1200.h:342-351`.

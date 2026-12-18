@@ -51,6 +51,10 @@ debug-sleep = []
 # A build that transmits a CW carrier on the CC1200 for the frequency
 # calibration (mise run cw).
 cw-test = []
+# The cw-test carrier on 144.390 MHz instead of the configured frequency:
+# the CC1200's 136.7-160 MHz band, for bench measurements in a shielded box
+# (mise run cw-2m). The board's matching network is built for 434 MHz.
+cw-2m = ["cw-test"]
 # The ground role for the mesh (ground.rs): mesh slots back to back, what
 # arrives printed on DBG_TX, an uplink mailbox written over SWD.
 ground = []

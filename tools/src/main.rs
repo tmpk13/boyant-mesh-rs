@@ -45,7 +45,8 @@ usage: boyant <command> [args]
   carrier-tune [<toml>]               the RTL-SDR tuning, Hz, for measuring the CW carrier
   carrier <capture> <rate_hz> [<toml>]
                                       measure the CW carrier in an rtl_sdr capture tuned there
-                                      and print the cc1200_cal that corrects it
+                                      and print the cc1200_cal that corrects it; both take
+                                      --freq-khz <khz> in place of the config's frequency
   bursts <capture> <rate_hz> [<toml>]
                                       find the telemetry packets in an rtl_sdr capture tuned
                                       like carrier-tune and measure each one
@@ -81,7 +82,7 @@ fn main() -> ExitCode {
         Some("size") => arg(1).ok_or("size needs an ELF file".into()).and_then(cmd_size),
         Some("telem") => arg(1).ok_or("telem needs a capture file".into()).and_then(telem::run),
         Some("sign") => sign::run(&args[1..]),
-        Some("carrier-tune") => carrier::run_tune(arg(1)),
+        Some("carrier-tune") => carrier::run_tune(&args[1..]),
         Some("carrier") => carrier::run(&args[1..]),
         Some("bursts") => bursts::run(&args[1..]),
         _ => {

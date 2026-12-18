@@ -49,9 +49,17 @@ type Radio1 = Cc1200<Bus, Output<'static>, Irq, Delay>;
 /// The firmware version AltosUI shows: 8 bytes.
 const VERSION: [u8; 8] = altos::text_field::<8>(b"boyant01");
 
+/// The bench carrier of the `cw-2m` build: the US 2 m APRS frequency.
+#[cfg(feature = "cw-2m")]
+const CW_2M_KHZ: u32 = 144_390;
+
 fn radio_config(cfg: &boyant_proto::config::Config) -> RadioConfig {
+    #[cfg(feature = "cw-2m")]
+    let freq_khz = CW_2M_KHZ;
+    #[cfg(not(feature = "cw-2m"))]
+    let freq_khz = cfg.cc1200_freq_khz;
     RadioConfig {
-        freq_khz: cfg.cc1200_freq_khz,
+        freq_khz,
         cal: cfg.cc1200_cal,
         power: Power::from_pa_cfg1(cfg.cc1200_power).unwrap_or(Power::FULL),
         rate: Rate::from_altos(cfg.cc1200_rate).unwrap_or(Rate::Baud38400),

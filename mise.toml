@@ -43,6 +43,10 @@ run = "probe-rs attach --chip \"$CHIP\" --speed 1000 --no-catch-reset --no-catch
 description = "Flash a build that transmits a CW carrier on the CC1200 for the frequency calibration (needs a callsign in the build's config)"
 run = "cargo run -q -p boyant-firmware --target thumbv7em-none-eabi --release --features cw-test"
 
+[tasks.cw-2m]
+description = "Flash the cw build on 144.390 MHz (the CC1200's 136.7-160 MHz band) for bench measurements in a shielded box; the matching network is built for 434 MHz"
+run = "cargo run -q -p boyant-firmware --target thumbv7em-none-eabi --release --features cw-2m"
+
 [tasks.size]
 description = "Build the firmware and print its flash and RAM use against the 216 KB application region and 64 KB of RAM"
 depends = ["build"]
@@ -176,15 +180,17 @@ description = "With the cw build transmitting into the RTL-SDR through 50-60 dB 
 usage = '''
 flag "--gain <db>" default="1" help="Tuner gain, dB; the carrier arrives strong, so keep it low (0 means automatic)"
 flag "--ppm <ppm>" default="0" help="The receiver's own frequency error, ppm, if known"
+flag "--freq-khz <khz>" default="" help="The carrier's frequency in place of the config's, e.g. 144390 for the cw-2m build"
 '''
 run = """
 set -e
 mkdir -p dumps
 cfg=config.toml; [ -f "$cfg" ] || cfg=
-tune=$(cargo run -q -p boyant-tools -- carrier-tune $cfg)
+freq=; [ -n "${usage_freq_khz}" ] && freq="--freq-khz ${usage_freq_khz}"
+tune=$(cargo run -q -p boyant-tools -- carrier-tune $cfg $freq)
 pixi run rtl_biast -b 0
 pixi run rtl_sdr -f "$tune" -s 1024000 -g "${usage_gain}" -p "${usage_ppm}" -n 2048000 dumps/cw.iq
-cargo run -q -p boyant-tools -- carrier dumps/cw.iq 1024000 $cfg
+cargo run -q -p boyant-tools -- carrier dumps/cw.iq 1024000 $cfg $freq
 """
 
 [tasks.sdr-downlink]
