@@ -11,7 +11,7 @@ the bench ([PLAN.md](PLAN.md) has the bench steps).
 - `mise run lint`: clippy on the host crates and on the firmware for its target
 - `mise run build`, `mise run size`: build the firmware and check it fits
 - `mise run run`: flash it over SWD and stream its log (ask before the first flash of a factory module)
-- `mise run bench`: the same with a probe that has no NRST (the Picoprobe), on a build that never sleeps in Stop
+- `mise run bench`: the same over the Picoprobe with OpenOCD, on a build that never sleeps in Stop
 - `mise run log`, `mise run crumb`: read what the board wrote about itself
 - `mise run config-write`, `mise run key-write <file>`: write `config.toml` or the cutdown key to the board
 - `mise run telem <file>`: decode a ground station's capture

@@ -27,11 +27,11 @@ description = "Flash the firmware over SWD with probe-rs and stream its defmt lo
 run = "cargo run -q -p boyant-firmware --target thumbv7em-none-eabi --release"
 
 [tasks.bench]
-description = "Build the bench firmware (debug kept on, never in Stop), flash it with OpenOCD over a CMSIS-DAP probe without NRST (the Picoprobe) and stream its defmt log"
+description = "Build the bench firmware (debug kept on, never in Stop), flash it with OpenOCD over the Picoprobe (its GP1 wired to NRST) and stream its defmt log"
 run = """
 set -e
 cargo build -q -p boyant-firmware --target thumbv7em-none-eabi --release --features debug-sleep
-openocd -f interface/cmsis-dap.cfg -c "transport select swd" -c "adapter speed 1000" -f target/stm32wlx.cfg -c "program target/thumbv7em-none-eabi/release/boyant verify reset exit"
+openocd -f interface/cmsis-dap.cfg -c "transport select swd" -c "adapter speed 1000" -f target/stm32wlx.cfg -c "reset_config srst_only srst_nogate connect_assert_srst" -c "program target/thumbv7em-none-eabi/release/boyant verify reset exit"
 probe-rs attach --chip "$CHIP" --speed 1000 --no-catch-reset --no-catch-hardfault target/thumbv7em-none-eabi/release/boyant
 """
 
@@ -53,7 +53,7 @@ description = "Read the event log ring over SWD and print it, oldest first"
 run = """
 set -e
 mkdir -p dumps
-probe-rs read --chip "$CHIP" b32 0x08038000 8192 > dumps/log.txt
+probe-rs read --chip "$CHIP" --connect-under-reset b32 0x08038000 8192 > dumps/log.txt
 cargo run -q -p boyant-tools -- log dumps/log.txt
 """
 
@@ -62,7 +62,7 @@ description = "Read the crumb from the TAMP backup registers over SWD and print 
 run = """
 set -e
 mkdir -p dumps
-probe-rs read --chip "$CHIP" b32 0x4000B100 20 > dumps/crumb.txt
+probe-rs read --chip "$CHIP" --connect-under-reset b32 0x4000B100 20 > dumps/crumb.txt
 cargo run -q -p boyant-tools -- crumb dumps/crumb.txt
 """
 
@@ -75,9 +75,9 @@ description = "Write config.toml to the board: read both config pages over SWD, 
 run = """
 set -e
 mkdir -p dumps
-probe-rs read --chip "$CHIP" b32 0x08036000 1024 > dumps/config-pages.txt
+probe-rs read --chip "$CHIP" --connect-under-reset b32 0x08036000 1024 > dumps/config-pages.txt
 cargo run -q -p boyant-tools -- config-image config.toml dumps/config-pages.txt dumps/config-page.bin dumps/config-page.addr
-probe-rs download --chip "$CHIP" --binary-format bin --base-address "$(cat dumps/config-page.addr)" --verify dumps/config-page.bin
+probe-rs download --chip "$CHIP" --connect-under-reset --binary-format bin --base-address "$(cat dumps/config-page.addr)" --verify dumps/config-page.bin
 """
 
 [tasks.key-write]
@@ -86,9 +86,9 @@ usage = 'arg "<keyfile>" help="A file holding the AES-128 key as 32 hex digits"'
 run = """
 set -e
 mkdir -p dumps
-probe-rs read --chip "$CHIP" b32 0x08037000 1024 > dumps/key-pages.txt
+probe-rs read --chip "$CHIP" --connect-under-reset b32 0x08037000 1024 > dumps/key-pages.txt
 cargo run -q -p boyant-tools -- key-image "${usage_keyfile}" dumps/key-pages.txt dumps/key-page.bin dumps/key-page.addr
-probe-rs download --chip "$CHIP" --binary-format bin --base-address "$(cat dumps/key-page.addr)" --verify dumps/key-page.bin
+probe-rs download --chip "$CHIP" --connect-under-reset --binary-format bin --base-address "$(cat dumps/key-page.addr)" --verify dumps/key-page.bin
 """
 
 [tasks.unlock]

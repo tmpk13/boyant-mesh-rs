@@ -116,15 +116,29 @@ STM32CubeProgrammer does it from the option-byte page (RDP = 0xAA).
 
 ## Bench debugging
 
-The bench probe, a Picoprobe (CMSIS-DAP), has no NRST line to the board,
-so `--connect-under-reset` (`mise run run`) fails; plain SWD works while
-the core is awake. `mise run bench` builds with `debug-sleep`, which keeps
-the debug clocks on in sleep and holds a wake guard so the core never
-enters Stop (there the flash is powered down and a probe reads zeros or
-cannot connect), flashes with OpenOCD and streams the log with
+The bench probe is a Pico running debugprobe (CMSIS-DAP); its GP1 is the
+reset output (`PROBE_PIN_RESET` in debugprobe's `board_pico_config.h`)
+and is wired to the board's NRST. Plain SWD reaches the core only while
+it is awake: in Stop the flash is powered down, and OpenOCD reports
+"stalled AP operation" or a probe reads zeros. Connecting with NRST held
+low always works, so the tasks that read or write the board connect
+under reset (probe-rs `--connect-under-reset`, OpenOCD
+`reset_config srst_only srst_nogate connect_assert_srst`). This reboots
+the board; probe-rs lets the core run again when it detaches. The
+exceptions are `mise run attach` and `mise run uplink`, which must not
+reset a running board.
+
+After a connect fails on a stalled AP, the probe can be left with a
+reply probe-rs did not read: every later probe-rs command fails with
+"Command ID in response (0x5) does not match sent command ID
+(SwjSequence - 0x12)", even with the reset. One OpenOCD session
+(`init`, `shutdown`) clears it; so does replugging the probe.
+
+`mise run bench` builds with `debug-sleep`, which keeps the debug clocks
+on in sleep and holds a wake guard so the core never enters Stop,
+flashes with OpenOCD and streams the log with
 `probe-rs attach --no-catch-reset --no-catch-hardfault`. By default
 probe-rs catches a reset: it halts the core at the reset vector and exits
-with "Exception", and the halted core then waits for the IWDG. A probe
-reaches the flight build only while it is awake; NRST is the reliable
-way in. Sampling the PC (OpenOCD `halt`, `reg pc`, `resume`, then
-`llvm-addr2line`) is how the LPTIM1 hang was found.
+with "Exception", and the halted core then waits for the IWDG. Sampling
+the PC (OpenOCD `halt`, `reg pc`, `resume`, then `llvm-addr2line`) is how
+the LPTIM1 hang was found.
