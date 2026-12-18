@@ -183,6 +183,7 @@ name = "boyant-tools"
 version = "0.1.0"
 dependencies = [
  "aes",
+ "boyant-cc1200",
  "boyant-proto",
 ]
 

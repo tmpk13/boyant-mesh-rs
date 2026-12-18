@@ -185,6 +185,23 @@ pixi run rtl_sdr -f "$tune" -s 1024000 -g "${usage_gain}" -p "${usage_ppm}" -n 2
 cargo run -q -p boyant-tools -- carrier dumps/cw.iq 1024000 $cfg
 """
 
+[tasks.sdr-downlink]
+description = "With the board sending telemetry (a callsign set) into the RTL-SDR through 50-60 dB of attenuation: capture its packets and measure each one's timing, length, frequency offset, deviation and level"
+usage = '''
+flag "--gain <db>" default="20" help="Tuner gain, dB; 20 suits cc1200_power 3, use 1 at full power (0 means automatic)"
+flag "--seconds <s>" default="20" help="Capture length; ground mode sends a packet every 8 s or so"
+flag "--ppm <ppm>" default="0" help="The receiver's own frequency error, ppm, if known"
+'''
+run = """
+set -e
+mkdir -p dumps
+cfg=config.toml; [ -f "$cfg" ] || cfg=
+tune=$(cargo run -q -p boyant-tools -- carrier-tune $cfg)
+pixi run rtl_biast -b 0
+pixi run rtl_sdr -f "$tune" -s 1024000 -g "${usage_gain}" -p "${usage_ppm}" -n $(( ${usage_seconds} * 1024000 )) dumps/downlink.iq
+cargo run -q -p boyant-tools -- bursts dumps/downlink.iq 1024000 $cfg
+"""
+
 [tasks.fetch-altos]
 description = "Clone AltOS 1.9.22 (the CC1200 reference the driver is ported from) into ref/altos-1.9.22 over git:// and check its commit"
 run = """

@@ -16,6 +16,7 @@ the bench ([PLAN.md](PLAN.md) has the bench steps).
 - `mise run config-write`, `mise run key-write <file>`: write `config.toml` or the cutdown key to the board
 - `mise run telem <file>`: decode a ground station's capture
 - `mise run sdr-check`, `mise run sdr-cw`: check the RTL-SDR, then measure the `cw` build's carrier for `cc1200_cal` (once per machine: `mise run sdr-access`)
+- `mise run sdr-downlink`: capture the board's telemetry packets with the RTL-SDR and measure each one
 
 `mise tasks` lists the rest. Components: [ARCHITECTURE.md](ARCHITECTURE.md).
 Decisions: [NOTES.md](NOTES.md). Before a flight: [docs/CHECKLIST.md](docs/CHECKLIST.md).

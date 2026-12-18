@@ -138,3 +138,29 @@ V4 cabled to the board.
   itself, so no module blacklist is needed. Opening the USB device without
   root needs the package's udev rules (`mise run sdr-access`, once per
   machine), which give it to the `plugdev` group.
+
+## Measuring the packets with an RTL-SDR
+
+`mise run sdr-downlink` captures the board's telemetry with the same
+cabling and tuning as the carrier measurement, and `boyant bursts` finds
+each packet and reports its start, length, level, carrier offset and
+deviation. It checks the transmitter without decoding: a packet of the
+right length (16.25 ms at 38400 baud) at the right interval, near the
+commanded frequency and with about the configured deviation, means the
+CC1200 is set up and keyed as intended. Decoding the bits would also need
+AltOS's convolutional code and interleaver on the receive side.
+
+- **Low power for bench work:** `cc1200_power = 3` is about -16 dBm, so
+  -66 dBm behind 50 dB of pads. The task's default gain of 20 dB suits
+  that; at full power (+14 dBm, -36 dBm at the dongle) use `--gain 1`,
+  and watch the clipped figure either way.
+- **No callsign, no packets.** The CC1200 stays silent until `callsign` is
+  set, so an empty capture first means checking the config the board
+  holds.
+- **The deviation reads low.** The tool takes the median distance of the
+  instantaneous frequency from the packet's mean. 2-GFSK rounds the
+  shortest symbol runs off before the full swing, so expect a figure a
+  little under the configured 20.5 kHz; a figure near half or double it
+  means another rate or a wrong DEVIATION_M.
+- **The offset is the calibration's error plus the dongle's,** as for the
+  CW carrier; the CW measurement is the precise one.

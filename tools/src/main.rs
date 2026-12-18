@@ -1,6 +1,6 @@
 //! Host tools for the cc1200-balloon firmware: read what the board wrote
 //! about itself, write it a config or a key, decode its telemetry, and
-//! measure its CW carrier from an RTL-SDR capture.
+//! measure its CW carrier and its packets from RTL-SDR captures.
 //! The mise tasks wrap these; `boyant help` lists them.
 
 use std::fmt::Write as _;
@@ -18,6 +18,7 @@ use boyant_proto::optbytes;
 use boyant_proto::reset::Cause;
 use boyant_proto::supervise::{Phase, Task};
 
+mod bursts;
 mod carrier;
 mod sign;
 mod telem;
@@ -45,6 +46,9 @@ usage: boyant <command> [args]
   carrier <capture> <rate_hz> [<toml>]
                                       measure the CW carrier in an rtl_sdr capture tuned there
                                       and print the cc1200_cal that corrects it
+  bursts <capture> <rate_hz> [<toml>]
+                                      find the telemetry packets in an rtl_sdr capture tuned
+                                      like carrier-tune and measure each one
 
 A dump is either probe-rs read's text output (hex words) or raw bytes.";
 
@@ -79,6 +83,7 @@ fn main() -> ExitCode {
         Some("sign") => sign::run(&args[1..]),
         Some("carrier-tune") => carrier::run_tune(arg(1)),
         Some("carrier") => carrier::run(&args[1..]),
+        Some("bursts") => bursts::run(&args[1..]),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
